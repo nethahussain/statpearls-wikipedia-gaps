@@ -35,6 +35,10 @@ SUBREGIONS = {"thigh", "forearm", "wrist", "hand", "arm", "leg", "foot", "eye", 
               "neck", "head", "shoulder", "elbow", "knee", "ankle", "hip", "pelvis", "abdomen",
               "thorax", "back", "scalp", "face", "orbit", "larynx", "pharynx", "heart", "lung",
               "calf", "finger", "toe", "axilla", "brain", "skull", "mouth", "tongue", "chest"}
+# "Leg Bones" must not be narrowed to "Bones", nor "Thorax, Wall" to "Wall"
+GENERIC = {"bone", "muscle", "nerve", "artery", "arterie", "vein", "wall", "joint", "ligament", "compartment",
+           "lymphatic", "fascia", "triangle", "region", "skin", "movement", "vessel", "tendon", "structure",
+           "and", "of", "the"}
 STOP = {"of", "the", "and", "in", "a", "an", "for", "to", "with", "on", "by", "or", "at", "from"}
 
 
@@ -144,7 +148,8 @@ def parse_title(title):
     main_nocolon = main
     if kind in PREFIX_TYPES:
         w = main.split(" ")
-        if len(w) > 1 and w[0].lower() in SUBREGIONS:
+        rest = [singular_word(x.lower()) for x in w[1:]]
+        if len(w) > 1 and w[0].lower() in SUBREGIONS and not all(x in GENERIC for x in rest):
             add(" ".join(w[1:]), "narrowed")
     # "The Ketogenic Diet: Clinical Applications" -> broader article "Ketogenic Diet"
     for sep in (":", " - ", " – "):
@@ -331,11 +336,113 @@ TAG_PATTERNS = {
     "stub": r"\{\{\s*[^{}|]*-?stub\s*\}\}",
 }
 CN_PATTERN = r"\{\{\s*(citation needed|cn|fact|medical citation needed|medcn|mcn|cite needed)\s*[|}]"
-MED_PROJECTS = ("medicine", "anatomy", "pharmacology", "physiology", "molecular biology", "neuroscience",
-                "psychology", "biology", "health", "nursing", "dentistry", "veterinary", "microbiology",
-                "virus", "genetics", "disability", "autism", "chemi", "biochem", "psychiatr", "medical",
-                "epidemiology", "toxicology", "death", "cell", "first aid", "emergency", "covid", "aids",
-                "sexology", "drugs", "food", "sports", "ophthalm", "radiology", "pathology", "hospital")
+# A Wikipedia page counts as medical when its talk page carries one of these WikiProjects.
+MED_RE = re.compile(r"\b(medicine|medical|anatomy|pharmacology|physiology|molecular biology|neuroscience|"
+                    r"psychology|psychiatry|biology|health|nursing|dentistry|veterinary|microbiology|viruses|"
+                    r"genetics|disability|autism|chemicals|chemistry|biochemistry|epidemiology|toxicology|"
+                    r"first aid|emergency|covid-19|hiv|sexology|ophthalmology|optometry|radiology|pathology|"
+                    r"hospitals|sanitation|neurology|physical therapy|occupational safety)\b", re.I)
+# ... and is certainly not the medical topic when it is a film, album, journal, person, place or company.
+NONTOPIC_PROJECTS = {"albums", "songs", "comics", "video games", "anime and manga", "novels", "biography",
+                     "cities", "companies", "mythology", "soap operas", "academic journals", "musicians",
+                     "media franchises"}
+NONTOPIC_DESC = re.compile(r"\b(studio album|live album|album by|song by|single by|\d{4} (\w+ )*film|film by|"
+                           r"film directed|television series|tv series|video game|novel by|academic journal|"
+                           r"scientific journal|medical journal|comic book|rock band)\b"
+                           r"|\(\d{4}\s*[–-]\s*\d{4}\)|\(born \d{4}\)", re.I)
+HOUSEKEEPING = {"Project-independent assessment", "Articles for creation", "Requested articles",
+                "Guild of Copy Editors", "Spoken Wikipedia"}
+DAB_DESCRIPTIONS = {"Topics referred to by the same term", "Index of articles associated with the same name",
+                    "Index of chemical compounds with the same name", "Index of animals with the same common name",
+                    "Index of plants with the same common name", "Index of enzymes associated with the same name"}
+
+
+def is_nontopic(f):
+    f = f or {}
+    return any(x.lower() in NONTOPIC_PROJECTS for x in f.get("projects") or []) \
+        or bool(NONTOPIC_DESC.search(f.get("desc") or ""))
+
+
+def is_medical(f):
+    return bool(MED_RE.search(" | ".join((f or {}).get("projects") or []))) and not is_nontopic(f)
+
+
+def tagged_nonmedical(f):
+    """The page has WikiProject tags and none of them is medical (untagged pages are unknown)."""
+    pj = [x for x in ((f or {}).get("projects") or []) if x not in HOUSEKEEPING]
+    return bool(pj) and not is_medical(f)
+
+
+def is_dab(f):
+    return bool(f) and (f.get("dab") or f.get("desc") in DAB_DESCRIPTIONS)
+
+
+# Qualifiers that mark the medical sense of an ambiguous title, best first, by StatPearls type:
+# "Orbit (anatomy)", "Radius (bone)", "Shock (circulatory)", "Depression (clinical)".
+ANAT_Q = ["anatomy", "human anatomy", "vertebrate anatomy", "anatomical", "bone", "muscle", "nerve", "artery",
+          "vein", "organ", "leg", "eye", "ear", "embryology", "histology", "biology", "human"]
+PHYS_Q = ["physiology", "physiological", "biology", "vertebrate eye", "eye", "circulatory", "medicine", "medical"]
+BIOC_Q = ["biochemistry", "molecular biology", "biology", "genetics", "chemistry", "protein", "enzyme"]
+CLIN_Q = ["medicine", "medical", "clinical", "disease", "disorder", "medical condition", "condition", "pathology",
+          "symptom", "medical sign", "sign", "syndrome", "infection", "injury", "circulatory", "epidemiology",
+          "surgery", "surgical", "procedure", "medical procedure", "pharmacology", "drug", "medication",
+          "psychiatry", "psychology", "mood", "mental disorder", "eyelid", "skin", "finger", "dental", "dentistry",
+          "electrocardiography", "cardiology", "neurology", "ophthalmology", "dermatology", "obstetrics",
+          "emergency", "physical", "health", "healthcare", "nursing", "anesthesia", "radiology"]
+QUALIFIERS = {"Anatomy": ANAT_Q + CLIN_Q, "Neuroanatomy": ANAT_Q + CLIN_Q, "Histology": ANAT_Q + CLIN_Q,
+              "Embryology": ["embryology"] + ANAT_Q + CLIN_Q, "Physiology": PHYS_Q + ANAT_Q + CLIN_Q,
+              "Biochemistry": BIOC_Q + PHYS_Q + CLIN_Q, "Genetics": BIOC_Q + PHYS_Q + CLIN_Q}
+ALL_Q = set(ANAT_Q + PHYS_Q + BIOC_Q + CLIN_Q)
+STRICT_TYPES = {"Anatomy", "Neuroanatomy", "Histology", "Embryology"}
+
+def hatnote_targets(f, came_from, exact):
+    """Pages a hatnote sends readers to when they arrived under the name `came_from`."""
+    out = []
+    key = singular(came_from.lower())
+    for h in f.get("hat") or []:
+        kind, par = h[0], h[1:]
+        if kind in ("redirect", "redirect2", "redirect-distinguish"):
+            n = 2 if kind == "redirect2" else 1
+            if not any(singular(x.lower()) == key for x in par[:n]):
+                continue
+            rest = par[n:]
+            out += rest if kind == "redirect-distinguish" else rest[1::2]
+        elif exact and kind == "about":
+            out += par[2::2]
+        elif exact and kind == "for":
+            out += par[1:]
+    clean = []
+    for t in out:
+        t = re.sub(r"\[\[|\]\]", "", t).split("#")[0].split("{{!}}")[0].strip()
+        if t and "=" not in t and t.lower() not in ("and", "other uses") and t not in clean:
+            clean.append(t)
+    return clean
+
+
+def fetch_alternatives(bases):
+    """base title -> [[qualifier, 'Base (qualifier)', target, fragment], ...] for the qualifiers above."""
+    res = load("alts.json", {})
+    todo = [b for b in bases if b not in res]
+    found = {}
+    for i, b in enumerate(todo):
+        d = api({"action": "query", "list": "allpages", "apprefix": b[:1].upper() + b[1:] + " (",
+                 "apnamespace": "0", "aplimit": "100"})
+        out = []
+        for pg in d.get("query", {}).get("allpages", []):
+            mm = re.match(r"^(.*) \(([^()]*)\)$", pg["title"])
+            if mm and mm.group(1).lower() == b.lower() and mm.group(2).lower() in ALL_Q:
+                out.append([mm.group(2).lower(), pg["title"]])
+        found[b] = out
+        print(f"  ambiguous titles {i+1}/{len(todo)}", end="\r", flush=True)
+    if todo:
+        print()
+        lk = lookup_titles(sorted({t for v in found.values() for _, t in v}))
+        for b, v in found.items():
+            res[b] = [[q, t, lk[t]["target"], lk[t]["fragment"]] for q, t in v if lk.get(t) and not lk[t]["dab"]]
+        save("alts.json", res)
+    return res
+
+
 CLASS_RANK = ["FA", "GA", "A", "B", "C", "Start", "Stub", "List", "FL"]
 
 
@@ -366,6 +473,9 @@ def facts_from_page(p, pmid2nbk, sp_nbks):
         names += [clean_heading(x) for x in re.split(r",|;|<br\s*/?>", syn)]
     names = [n.strip(" '\".,;:()").lower() for n in names]
     names = sorted({n for n in names if 2 < len(n) < 80})[:25]
+    hats = [[h.group(1).lower().strip()] + [x.strip() for x in h.group(2).split("|")]
+            for h in re.finditer(r"\{\{\s*(about|for|redirect|redirect2|redirect-distinguish|other uses of)\s*\|"
+                                 r"([^{}]*)\}\}", lead[:4000], re.I)]
     tags = [k for k, pat in TAG_PATTERNS.items() if re.search(pat, low)]
     ass = p.get("pageassessments", {}) or {}
     projects = sorted(ass.keys())
@@ -382,11 +492,12 @@ def facts_from_page(p, pmid2nbk, sp_nbks):
         "dab": "disambiguation" in (p.get("pageprops") or {}),
         "cls": cls,
         "imp": med.get("importance", ""),
-        "medical": any(any(k in pr.lower() for k in MED_PROJECTS) for pr in projects),
-        "projects": projects[:12],
+        "medical": is_medical({"projects": projects, "desc": p.get("description", "")}),
+        "projects": projects,
         "views": views,
         "refs": len(re.findall(r"<ref(?:\s[^>/]*)?>", text)) + len(re.findall(r"\{\{\s*sfnp?\s*\|", low)),
         "heads": heads,
+        "hat": hats,      # hatnotes: "for the pharmacological term, see Effective dose"
         "names": names,   # bold terms and infobox synonyms of the lead: the names the article answers to
         "sp_any": "statpearls" in low,
         "sp_cited": sorted(cited),
@@ -421,7 +532,7 @@ def fetch_page_facts(titles, pmid2nbk, sp_nbks):
 # ------------------------------------------------------------------ main
 def main():
     if "--refresh" in sys.argv:
-        for n in ("lookup.json", "search.json", "pages.json"):
+        for n in ("lookup.json", "search.json", "pages.json", "alts.json"):
             p = os.path.join(CACHE, n)
             if os.path.exists(p):
                 os.remove(p)
@@ -437,73 +548,190 @@ def main():
     all_cands = sorted({c for (_, _, cands, _, _) in parsed.values() for c, _ in cands})
     print(f"{len(arts)} StatPearls articles -> {len(all_cands)} title variants to look up")
     lk = lookup_titles(all_cands)
+    sr = load("search.json", {})
+    pages = load("pages.json", {})
+    alts = load("alts.json", {})
+    need = {"search": set(), "facts": set(), "alts": set(), "lookup": set(), "refacts": set()}
 
-    def first_hit(cands, levels, allow_dab=False):
-        for c, level in cands:
-            if level in levels and lk.get(c) and (allow_dab or not lk[c]["dab"]):
-                return c, level, lk[c]
+    def facts(title):
+        if title not in pages:
+            need["facts"].add(title)
+            return None
+        return pages[title]
+
+    def pick_alt(base, kind):
+        """The medical 'Base (qualifier)' page for an ambiguous or wrongly matched title."""
+        if base not in alts:
+            need["alts"].add(base)
+            return None
+        order = QUALIFIERS.get(kind, CLIN_Q + ANAT_Q)
+        best = None
+        for q, title, target, frag in alts[base]:
+            f = facts(target)
+            if not f or is_dab(f) or not is_medical(f):
+                continue
+            rank = order.index(q) if q in order else len(order) + 1
+            if best is None or rank < best[0]:
+                best = (rank, title, target, frag)
+        return best
+
+    def pick_hat(f, title, came_from, exact):
+        """The medical page that the hatnote of a non-medical page points to, if there is exactly one."""
+        if "hat" not in f:
+            need["refacts"].add(title)      # cached before hatnotes were recorded
+            return None
+        found = {}
+        for t in hatnote_targets(f, came_from, exact):
+            if t not in lk:
+                need["lookup"].add(t)
+                continue
+            info = lk[t]
+            if not info or info["dab"]:
+                continue
+            tf = facts(info["target"])
+            if tf and not is_dab(tf) and is_medical(tf):
+                found[info["target"]] = info
+        if len(found) == 1:
+            target, info = next(iter(found.items()))
+            return (0, target, target, info["fragment"])
         return None
 
-    matches, need_search = {}, {}
-    for a in arts:
+    def resolve(a):
         kind, flags, cands, q, _ = parsed[a["nbk"]]
         m = {"type": kind, "flags": flags, "status": "missing", "page": "", "via": "", "note": ""}
-        matches[a["nbk"]] = m
         if kind == "Case study":
             m["status"] = "skip"
-            continue
-        hit = first_hit(cands, ("title", "synonym", "narrowed"))
-        if hit:
-            c, level, info = hit
+            return m
+        strict = kind in STRICT_TYPES
+        rejected = set()
+
+        def disambiguated(base, alt):
+            m.update(status="matched", page=alt[2], via="disambiguated", fragment=alt[3] or "",
+                     matched_as=alt[1], base=base)
+            return m
+
+        # 1. the title itself, in its variants
+        for c, level in cands:
+            info = lk.get(c)
+            if level == "broader" or not info:
+                continue
+            if info["dab"]:
+                alt = pick_alt(c, kind)
+                if alt:
+                    return disambiguated(c, alt)
+                m["dab"] = info["target"]
+                continue
+            f = facts(info["target"])
+            if f and is_dab(f):
+                rejected.add(info["target"])
+                continue
+            if f and tagged_nonmedical(f):
+                alt = pick_alt(c, kind) or pick_hat(f, info["target"], c, not info["redirect"])
+                if alt:
+                    return disambiguated(c, alt)
+                if is_nontopic(f) or strict or level != "title":
+                    rejected.add(info["target"])      # a same-named page from another field
+                    continue
             m.update(status="matched", page=info["target"],
                      via=("redirect" if info["redirect"] else "title") + ("" if level == "title" else "/" + level),
                      fragment=info["fragment"], matched_as=c)
-        else:
-            need_search[a["nbk"]] = q
-    print(f"direct/redirect matches: {sum(m['status']=='matched' for m in matches.values())}; "
-          f"searching Wikipedia for {len(need_search)} more")
+            return m
 
-    sr = run_searches(sorted(set(need_search.values())))
-    for nbk, q in need_search.items():
-        m = matches[nbk]
-        kind, flags, cands, _, _ = parsed[nbk]
-        best, best_sim = None, 0.0
-        for h in sr.get(q, []):
-            s = max(similarity(q, h["title"]), similarity(q, h["redirect"]) if h["redirect"] else 0)
-            if s > best_sim:
-                best, best_sim = h, s
-        top = sr.get(q, [{}])[0].get("title", "") if sr.get(q) else ""
-        broader = first_hit(cands, ("broader",))
-        dab = first_hit(cands, ("title", "synonym"), allow_dab=True)
-        if best and best_sim >= 0.85:
-            m.update(status="matched", page=best["title"], via="search", sim=round(best_sim, 2))
-        elif broader:
-            m.update(status="broader", page=broader[2]["target"], via="broader title",
-                     note="Only a broader article was found")
-        elif best and best_sim >= 0.5:
-            m.update(status="possible", page=best["title"], via="search", sim=round(best_sim, 2),
-                     note="Related article - check whether it covers the topic")
-        elif any(contained(h["title"], q) for h in sr.get(q, [])):
-            parent = next(h["title"] for h in sr[q] if contained(h["title"], q))
-            m.update(status="broader", page=parent, via="search",
-                     note="Only a broader article was found")
-        else:
-            m.update(status="missing", page="", nearest=top, sim=round(best_sim, 2))
-        if dab and m["status"] != "matched":
-            m["dab"] = dab[2]["target"]
+        # 2. Wikipedia search
+        if not q:
+            return m
+        if q not in sr:
+            need["search"].add(q)
+            return m
+        scored = []
+        for h in sr[q]:
+            if h["title"] in rejected:
+                continue
+            sim = max(similarity(q, h["title"]), similarity(q, h["redirect"]) if h["redirect"] else 0)
+            scored.append((sim, h))
+        scored.sort(key=lambda x: -x[0])       # stable: Wikipedia's own order breaks ties
+        for sim, h in scored:
+            if sim < 0.85:
+                break
+            f = facts(h["title"])
+            if f is None:
+                m.update(status="matched", page=h["title"], via="search", sim=round(sim, 2))  # provisional
+                return m
+            if is_dab(f):
+                alt = pick_alt(h["title"], kind) if similarity(q, h["title"]) >= 0.85 else None
+                if alt:
+                    return disambiguated(h["title"], alt)
+                m.setdefault("dab", h["title"])
+                continue
+            if tagged_nonmedical(f):
+                # a page from another field is only accepted on a full, unambiguous, multi-word title match
+                name = h["redirect"] if h["redirect"] and similarity(q, h["redirect"]) >= sim else h["title"]
+                same = tokens(q) == tokens(name) and len(tokens(q)) >= 2
+                if is_nontopic(f) or strict or m.get("dab") or not same:
+                    continue
+            m.update(status="matched", page=h["title"], via="search", sim=round(sim, 2))
+            return m
 
-    # the closest search hit of an unmatched topic is read too: step 3 checks whether that
-    # article names the topic in its opening (e.g. as a bold synonym)
+        def usable(title):                       # a guess must at least land on a medical or untagged page
+            f = facts(title)
+            return f is None or not (is_dab(f) or tagged_nonmedical(f))
+
+        for c, level in cands:                   # "The Ketogenic Diet: Clinical Applications" -> Ketogenic diet
+            info = lk.get(c)
+            if level == "broader" and info and not info["dab"] and usable(info["target"]):
+                m.update(status="broader", page=info["target"], via="broader title",
+                         note="Only a broader article was found")
+                return m
+        for sim, h in scored:
+            if 0.5 <= sim < 0.85 and usable(h["title"]):
+                m.update(status="possible", page=h["title"], via="search", sim=round(sim, 2),
+                         note="Related article - check whether it covers the topic")
+                return m
+        for sim, h in scored:
+            if contained(h["title"], q) and usable(h["title"]):
+                m.update(status="broader", page=h["title"], via="search",
+                         note="Only a broader article was found")
+                return m
+        for h in sr[q]:                          # nothing close: remember the closest real article
+            f = facts(h["title"])
+            if h["title"] not in rejected and not (f and is_dab(f)):
+                m["nearest"] = h["title"]
+                break
+        return m
+
+    # resolve, fetch whatever the decisions still needed (search results, page facts,
+    # "Title (qualifier)" alternatives), and resolve again until nothing is missing
+    matches = {}
+    for rnd in range(1, 9):
+        for k in need:
+            need[k].clear()
+        matches = {a["nbk"]: resolve(a) for a in arts}
+        n = {k: len(v) for k, v in need.items()}
+        print(f"round {rnd}: still to fetch {n}")
+        if not any(n.values()):
+            break
+        if need["search"]:
+            sr = run_searches(sorted(need["search"]))
+        if need["alts"]:
+            alts = fetch_alternatives(sorted(need["alts"]))
+        if need["lookup"]:
+            lk = lookup_titles(sorted(need["lookup"]))
+        if need["refacts"]:
+            for t in need["refacts"]:
+                pages.pop(t, None)
+            save("pages.json", pages)
+            need["facts"] |= need["refacts"]
+        if need["facts"]:
+            pages = fetch_page_facts(sorted(need["facts"]), pmid2nbk, sp_nbks)
+
     titles = sorted({m["page"] for m in matches.values() if m["page"]}
                     | {m["nearest"] for m in matches.values() if m.get("nearest")})
-    print(f"reading {len(titles)} Wikipedia articles")
-    pages = fetch_page_facts(titles, pmid2nbk, sp_nbks)
-
     with open(os.path.join(DATA, "wikipedia.json"), "w") as f:
         json.dump({"generated": time.strftime("%Y-%m-%d"), "matches": matches,
                    "pages": {t: pages.get(t) for t in titles}}, f, ensure_ascii=False)
     from collections import Counter
     print("status:", dict(Counter(m["status"] for m in matches.values())))
+    print("via:", dict(Counter(m["via"] for m in matches.values() if m["status"] == "matched")))
     print("Wrote data/wikipedia.json")
 
 

@@ -69,11 +69,6 @@ def iso(d):
     return y + (f"-{mo:02d}" if mo else "") + (f"-{int(da):02d}" if mo and da else "")
 
 
-DAB_DESCRIPTIONS = {"Topics referred to by the same term", "Index of articles associated with the same name",
-                    "Index of chemical compounds with the same name", "Index of animals with the same common name",
-                    "Index of plants with the same common name"}
-
-
 def same_topic(alias, page, names, strict=False):
     """Is the redirect just another name for the article? True when the alias is close to the
     article title or to a name the article gives in bold / as a synonym in its opening."""
@@ -126,12 +121,13 @@ def build_rows():
         if st in ("possible", "missing"):
             cand = m.get("page") or m.get("nearest") or ""
             cpg = pages.get(cand)
-            if cand and cpg and topic and same_topic(topic, cand, cpg.get("names"), strict=True):
+            if cand and cpg and topic and not matcher.is_dab(cpg) and not matcher.tagged_nonmedical(cpg) \
+                    and same_topic(topic, cand, cpg.get("names"), strict=True):
                 m = dict(m, status="matched", page=cand, via="search")
                 st = "matched"
         pg = pages.get(m.get("page") or "") if m.get("page") else None
         # a search hit can be a disambiguation or set-index page: that is not an article
-        if pg and (pg.get("dab") or pg.get("desc") in DAB_DESCRIPTIONS):
+        if pg and matcher.is_dab(pg):
             m = dict(m, status="missing", dab=m["page"], page="", nearest="")
             st, pg = "missing", None
         via = m.get("via", "")
@@ -144,7 +140,7 @@ def build_rows():
         elif st == "matched" and pg and not m.get("fragment"):
             row["s"] = "article"
             row["c"] = ("exact" if via == "title" else "redirect" if via == "redirect"
-                        else "search" if via == "search" else "variant")
+                        else "search" if via == "search" else "disambig" if via == "disambiguated" else "variant")
         elif st in ("matched", "broader", "possible") and pg:
             row["s"] = "within"
             row["c"] = "section" if m.get("fragment") else ("broader" if st == "broader" else "related")
@@ -153,21 +149,23 @@ def build_rows():
         else:
             row["s"] = "none"
             near = pages.get(m.get("nearest") or "")
-            if m.get("nearest") and not (near and (near.get("dab") or near.get("desc") in DAB_DESCRIPTIONS)):
+            if m.get("nearest") and not (near and matcher.is_dab(near)):
                 row["nr"] = m["nearest"]
             if m.get("dab"):
                 row["dab"] = m["dab"]
         if row["s"] in ("article", "within"):
             row.update({"w": m["page"], "l": pg["len"], "q": pg["cls"] or "", "i": pg["imp"] or "",
-                        "pv": pg["views"], "r": pg["refs"], "d": pg["desc"], "m": int(pg["medical"]),
+                        "pv": pg["views"], "r": pg["refs"], "d": pg["desc"], "m": int(matcher.is_medical(pg)),
                         "tg": pg["tags"], "cn": pg["cn"],
                         "ct": int(a["nbk"] in pg["sp_cited"]),
                         "ca": int(bool(pg["sp_cited"]) or pg["sp_any"])})
             if m.get("matched_as") and m["matched_as"] != m["page"]:
                 row["ma"] = m["matched_as"]
+            if m.get("base"):
+                row["bs"] = m["base"]
             # the matched title uses under half of the words of the StatPearls topic, e.g.
             # "Bones (Ilium, Ischium, and Pubis)" matched as "Bones": worth a second look
-            ct, mt = matcher.tokens(core), matcher.tokens(m.get("matched_as") or m["page"])
+            ct, mt = matcher.tokens(core), matcher.tokens(m.get("base") or m.get("matched_as") or m["page"])
             if ct and len(ct & mt) / len(ct) < 0.5:
                 row["ck"] = 1
         if row["s"] == "article":
