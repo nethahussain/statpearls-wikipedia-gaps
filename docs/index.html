@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StatPearls Wikipedia Gap Finder</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<style>
+/* Layout: a worklist. Four counts across the top act as the tabs, one filter bar, one table;
+   each row opens to a side-by-side comparison of StatPearls sections and Wikipedia headings. */
+:root {
+  --bg: #f4f6f9; --surface: #ffffff; --raised: #f9fafc; --ink: #1c2430; --muted: #5a6676; --line: #dce1e9;
+  --link: #3366cc; --accent: #0e6f6b; --accent-soft: #e0f0ef;
+  --none: #a4470b; --none-soft: #fbe9d8; --within: #654aa8; --within-soft: #ebe6f7;
+  --warn: #7d5a00; --warn-soft: #f7edc9; --ok: #2b7340; --ok-soft: #e0f1e4; --chip: #edf0f5;
+  --serif: "Source Serif 4", "Linux Libertine", Georgia, "Times New Roman", serif;
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151b; --surface: #19202a; --raised: #1e2631; --ink: #e7ebf1; --muted: #9ba7b7; --line: #2b3441;
+    --link: #8ab4ff; --accent: #5cc8c1; --accent-soft: #143533;
+    --none: #f0a36b; --none-soft: #3b2512; --within: #b9a2f0; --within-soft: #2a2244;
+    --warn: #e2bd5a; --warn-soft: #382e12; --ok: #7fcf93; --ok-soft: #15301c; --chip: #242d3a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11151b; --surface: #19202a; --raised: #1e2631; --ink: #e7ebf1; --muted: #9ba7b7; --line: #2b3441;
+  --link: #8ab4ff; --accent: #5cc8c1; --accent-soft: #143533;
+  --none: #f0a36b; --none-soft: #3b2512; --within: #b9a2f0; --within-soft: #2a2244;
+  --warn: #e2bd5a; --warn-soft: #382e12; --ok: #7fcf93; --ok-soft: #15301c; --chip: #242d3a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+header h1 { font-family: var(--serif); font-weight: 700; font-size: 30px; line-height: 1.15; margin: 0 0 6px; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 68ch; }
+
+.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tab { font: inherit; text-align: left; background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tab:hover { border-color: var(--muted); }
+.tab .num { font-family: var(--serif); font-weight: 700; font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tab .lab { font-weight: 600; }
+.tab .sub { color: var(--muted); font-size: 12.5px; }
+.tab[aria-selected="true"] { border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
+.tab[data-tab="none"] .num { color: var(--none); }
+.tab[data-tab="within"] .num { color: var(--within); }
+.tab[data-tab="article"] .num { color: var(--accent); }
+
+.filters { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+  display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.field.grow { flex: 1 1 260px; }
+.field label, .lbl { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+input[type="search"], select { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line);
+  border-radius: 6px; padding: 7px 9px; min-width: 0; max-width: 100%; }
+input[type="search"] { width: 100%; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 16px; flex-basis: 100%; }
+.checks label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+
+.bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
+.bar .count { color: var(--muted); }
+.bar .count b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; }
+button.act { font: inherit; font-weight: 500; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+button.act:hover { border-color: var(--muted); }
+button.act:disabled { opacity: .45; cursor: default; }
+
+.tablebox { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 820px; }
+th { text-align: left; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+  padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--raised); }
+td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr.row { cursor: pointer; }
+tr.row:hover td { background: var(--raised); }
+tr.row.open td { background: var(--raised); border-bottom-color: transparent; }
+th:nth-child(1) { width: 27%; } th:nth-child(2) { width: 24%; }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 3px 0 0 1em; }
+.meta .when { white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.t1 { font-weight: 600; }
+.sub2 { color: var(--muted); font-size: 12.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { display: inline-block; font-size: 12px; line-height: 1.35; padding: 1px 7px; border-radius: 999px; background: var(--chip); color: var(--ink); white-space: nowrap; }
+.chip.none { background: var(--none-soft); color: var(--none); font-weight: 600; }
+.chip.within { background: var(--within-soft); color: var(--within); font-weight: 600; }
+.chip.gap { background: var(--warn-soft); color: var(--warn); }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.kind { background: var(--accent-soft); color: var(--accent); }
+.caret { display: inline-block; width: 1em; color: var(--muted); transition: transform .15s; }
+tr.open .caret { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .caret { transition: none; } }
+
+tr.detail td { background: var(--raised); padding: 4px 12px 18px 12px; }
+.dgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; }
+.dgrid h3 { font-family: var(--serif); font-size: 16px; margin: 0 0 6px; }
+.dgrid ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.dgrid li { display: flex; gap: 8px; align-items: baseline; }
+.mark { flex: none; width: 1.2em; text-align: center; font-weight: 700; }
+.mark.no { color: var(--none); } .mark.yes { color: var(--ok); } .mark.na { color: var(--muted); }
+.note { color: var(--muted); font-size: 12.5px; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+.cite { grid-column: 1 / -1; min-width: 0; }
+.cite pre { margin: 6px 0 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.pager { display: flex; gap: 10px; align-items: center; justify-content: center; }
+.empty { padding: 36px 16px; text-align: center; color: var(--muted); }
+details.about { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+details.about summary { cursor: pointer; font-weight: 600; }
+details.about p, details.about li { max-width: 78ch; }
+details.about ul { padding-left: 20px; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 6px; font-weight: 500; z-index: 20; }
+@media (max-width: 760px) {
+  .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dgrid { grid-template-columns: minmax(0, 1fr); }
+  header h1 { font-size: 24px; }
+}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>StatPearls Wikipedia Gap Finder</h1>
+    <p id="lede">Every StatPearls article on the NCBI Bookshelf, checked against English Wikipedia: which topics have no article, which are only covered inside another article, and which existing articles are short, lack sections that StatPearls has, or need sources.</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Kind of gap">
+    <button class="tab" role="tab" data-tab="none" id="tab-none"><span class="num" id="n-none">–</span><span class="lab">No Wikipedia article found</span><span class="sub">Topics to write or redirect</span></button>
+    <button class="tab" role="tab" data-tab="within" id="tab-within"><span class="num" id="n-within">–</span><span class="lab">Only inside another article</span><span class="sub">Redirect, broader or related page</span></button>
+    <button class="tab" role="tab" data-tab="article" id="tab-article"><span class="num" id="n-article">–</span><span class="lab">Has its own article</span><span class="sub">Ranked by gaps and readers</span></button>
+    <button class="tab" role="tab" data-tab="all" id="tab-all"><span class="num" id="n-all">–</span><span class="lab">All StatPearls articles</span><span class="sub">Everything in one list</span></button>
+  </div>
+
+  <div class="filters">
+    <div class="field grow">
+      <label for="q">Find a topic, or paste a StatPearls link</label>
+      <input type="search" id="q" placeholder="e.g. vasoconstriction, NBK551723, https://www.ncbi.nlm.nih.gov/books/NBK551723/" autocomplete="off">
+    </div>
+    <div class="field"><label for="type">StatPearls type</label><select id="type"></select></div>
+    <div class="field"><label for="gap">Gap</label><select id="gap"></select></div>
+    <div class="field"><label for="cls">Wikipedia class</label><select id="cls"></select></div>
+    <div class="field"><label for="sort">Sort by</label><select id="sort">
+      <option value="pr">Priority</option><option value="pv">Wikipedia views</option><option value="t">Title A–Z</option>
+      <option value="u">StatPearls update, newest</option><option value="l">Wikipedia size, smallest</option></select></div>
+    <div class="checks">
+      <label><input type="checkbox" id="hideArchived" checked> Hide archived StatPearls articles</label>
+      <label><input type="checkbox" id="hideNursing" checked> Hide “(Nursing)” duplicates</label>
+      <label><input type="checkbox" id="onlyUncited"> Only where Wikipedia does not cite the StatPearls article</label>
+      <label><input type="checkbox" id="onlyCheck"> Only matches to double-check</label>
+    </div>
+  </div>
+
+  <div class="bar">
+    <div class="count" id="count"></div>
+    <div class="btns">
+      <button class="act" id="copyWiki" type="button">Copy list as wikitext</button>
+      <button class="act" id="copyTsv" type="button">Copy list for a spreadsheet</button>
+    </div>
+  </div>
+
+  <div class="tablebox">
+    <table>
+      <thead><tr><th>StatPearls article</th><th>English Wikipedia</th><th>Class</th><th class="num">Views / 30 d</th><th>Gaps</th><th class="num" title="Number of gaps × log10 of monthly views">Priority</th></tr></thead>
+      <tbody id="tbody"><tr><td colspan="6" class="empty">Loading the list…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="pager">
+    <button class="act" id="prev" type="button">Previous</button><span id="pageinfo" class="count"></span><button class="act" id="next" type="button">Next</button>
+  </div>
+
+  <details class="about">
+    <summary>How the list is made, and how to use StatPearls on Wikipedia</summary>
+    <p><b>Use it as a source, not as text.</b> StatPearls is published under CC BY-NC-ND 4.0, which is not compatible with Wikipedia's licence. Cite it and write in your own words; do not copy or closely paraphrase. It is a point-of-care review, and reviewers at featured-article candidates have questioned it as a high-quality medical source, so it suits basic, uncontroversial facts. Prefer recent review articles and guidelines where the evidence is contested.</p>
+    <ul>
+      <li><b>Where the list comes from.</b> The StatPearls articles, their headings, authors and update dates come from the NCBI E-utilities API (PubMed and Bookshelf). The Wikipedia side comes from the English Wikipedia API. <span id="gen"></span></li>
+      <li><b>Matching.</b> Each StatPearls title is tried as a Wikipedia title in several forms: as written, in sentence case, in the singular, without the “Anatomy, Head and Neck,” style prefix, and by a synonym in brackets. Redirects are followed. If nothing matches, Wikipedia's own search is asked. A hit is accepted when its title shares at least 85% of its words with the topic, or when the article names the topic in bold in its opening. A hit that shares half of the words, or whose whole title sits inside the StatPearls title (“Blepharoplasty” for “Blepharoplasty Subciliary Approach”), is listed under “Only inside another article”. Anything weaker counts as no article, with the closest search hit shown so that you can judge it.</li>
+      <li><b>Redirects.</b> A redirect counts as the same topic when its name is close to the article's title or appears in bold or as a synonym in the article's opening, as “pertussis” does in Whooping cough. Otherwise, and whenever the redirect points to a section, the topic is listed under “Only inside another article”.</li>
+      <li><b>Double-check flag.</b> A match is flagged when the Wikipedia article is not tagged by any medical or life-science WikiProject, or when it was found by search rather than by title. Disambiguation pages are never accepted as a match.</li>
+      <li><b>Section gaps.</b> StatPearls headings are compared with the headings of the Wikipedia article, for example “History and Physical” against “Signs and symptoms”. Only headings are compared, so a topic covered in running text without a heading of its own still shows as a gap.</li>
+      <li><b>Other gaps.</b> “Stub” means Stub class or under 4,000 bytes. “Short” means Start class or under 10,000 bytes. “Needs sources” means a citation clean-up tag, two or more “citation needed” tags, or fewer than five references.</li>
+      <li><b>Priority.</b> Number of gaps (stub counts 2, at most 5 missing sections count) multiplied by log10 of the article's views in the last 30 days. It only ranks articles that exist, because a missing article has no views.</li>
+      <li><b>No language model</b> is used anywhere. The same inputs always give the same list.</li>
+    </ul>
+  </details>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script></script>
+<script>
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = (n) => (n == null ? "" : Number(n).toLocaleString("en-US"));
+  const wpUrl = (t) => "https://en.wikipedia.org/wiki/" + encodeURIComponent(t.replace(/ /g, "_")).replace(/%2F/g, "/").replace(/%3A/g, ":");
+  const spUrl = (r) => "https://www.ncbi.nlm.nih.gov/books/" + r.n + "/";
+  const ext = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+
+  let payload = window.SPW_DATA;
+  if (!payload) {
+    try {
+      const res = await fetch("data.json");
+      if (!res.ok) throw new Error(res.status);
+      payload = await res.json();
+    } catch (e) {
+      $("tbody").innerHTML = '<tr><td colspan="6" class="empty">The list could not be loaded. Put data.json next to this page, or open the single-file version.</td></tr>';
+      return;
+    }
+  }
+  const ROWS = payload.rows, SEC = payload.sec, MAP = payload.map;
+  const BOILER = new Set(["Continuing Education Activity", "Review Questions", "Enhancing Healthcare Team Outcomes", "Introduction", "Definition/Introduction"]);
+  ROWS.forEach((r, i) => { r._i = i; r._lt = (r.t + " " + (r.w || "") + " " + (r.nr || "")).toLowerCase(); r._check = (r.s === "article" || r.s === "within") && (!r.m || r.ck || r.c === "search" || r.c === "related") ? 1 : 0; });
+  if (payload.generated) $("gen").textContent = "Wikipedia was read on " + payload.generated + ".";
+
+  const state = { tab: "article", page: 0, open: new Set() };
+  try { const t = localStorage.getItem("spw:tab"); if (t && ["none", "within", "article", "all"].includes(t)) state.tab = t; } catch (e) {}
+
+  // ---- fill the selects from the data
+  const count = (arr, f) => { const m = new Map(); arr.forEach((r) => [].concat(f(r) || []).forEach((k) => m.set(k, (m.get(k) || 0) + 1))); return m; };
+  const types = [...count(ROWS, (r) => r.k)].sort((a, b) => b[1] - a[1]);
+  $("type").innerHTML = '<option value="">All types</option>' + types.map(([k, n]) => `<option value="${esc(k)}">${esc(k)} (${fmt(n)})</option>`).join("");
+  const secs = [...count(ROWS, (r) => r.ms)].sort((a, b) => b[1] - a[1]);
+  $("gap").innerHTML = '<option value="">Any</option><option value="any1">At least one gap</option><option value="stub">Stub</option><option value="short">Stub or short</option><option value="sources">Needs sources</option><option value="update">Tagged as outdated</option>' +
+    '<optgroup label="No section for…">' + secs.map(([k, n]) => `<option value="sec:${esc(k)}">${esc(k)} (${fmt(n)})</option>`).join("") + "</optgroup>";
+  $("cls").innerHTML = '<option value="">Any</option>' + ["Stub", "Start", "C", "B", "GA", "FA", "Unassessed"].map((c) => `<option>${c}</option>`).join("");
+
+  // ---- filtering
+  function passes(r, ignoreTab) {
+    if ($("hideArchived").checked && r.f.includes("a")) return false;
+    if ($("hideNursing").checked && r.f.includes("n")) return false;
+    if (!ignoreTab && state.tab !== "all" && r.s !== state.tab) return false;
+    const type = $("type").value; if (type && r.k !== type) return false;
+    const q = $("q").value.trim().toLowerCase();
+    if (q) {
+      const nbk = q.match(/nbk\d+/);
+      if (nbk) { if (r.n.toLowerCase() !== nbk[0]) return false; }
+      else if (/^\d{6,9}$/.test(q)) { if (r.p !== q) return false; }
+      else if (!q.split(/\s+/).every((w) => r._lt.includes(w))) return false;
+    }
+    const gap = $("gap").value;
+    if (gap) {
+      if (r.s !== "article") return false;
+      if (gap === "any1" && !r.g) return false;
+      if (gap === "stub" && r.z !== "stub") return false;
+      if (gap === "short" && !r.z) return false;
+      if (gap === "sources" && !r.sr) return false;
+      if (gap === "update" && !(r.tg || []).includes("update")) return false;
+      if (gap.startsWith("sec:") && !(r.ms || []).includes(gap.slice(4))) return false;
+    }
+    const cls = $("cls").value;
+    if (cls) { if (!r.w) return false; if (cls === "Unassessed" ? r.q : r.q !== cls) return false; }
+    if ($("onlyUncited").checked && (!r.w || r.ct)) return false;
+    if ($("onlyCheck").checked && !r._check) return false;
+    return true;
+  }
+  function sorted(list) {
+    const key = $("sort").value;
+    const by = { pr: (a, b) => (b.pr || 0) - (a.pr || 0) || (b.pv || 0) - (a.pv || 0), pv: (a, b) => (b.pv || 0) - (a.pv || 0),
+      t: () => 0, u: (a, b) => (b.u || "").localeCompare(a.u || ""), l: (a, b) => (a.l == null ? 1e12 : a.l) - (b.l == null ? 1e12 : b.l) }[key];
+    return list.slice().sort((a, b) => by(a, b) || a._i - b._i);
+  }
+
+  // ---- row rendering
+  const STATUS = { section: "Redirects to a section", redirect: "Redirect to a differently named article", broader: "Broader article only", related: "Related article" };
+  function gapChips(r) {
+    const c = [];
+    if (r.s === "none") c.push('<span class="chip none">No article</span>');
+    if (r.s === "skip") c.push('<span class="chip">Case study, not compared</span>');
+    if (r.s === "within") c.push(`<span class="chip within">${STATUS[r.c] || "Inside another article"}</span>`);
+    if (r.s === "article") {
+      if (r.z === "stub") c.push('<span class="chip gap">Stub</span>'); else if (r.z === "short") c.push('<span class="chip gap">Short</span>');
+      (r.ms || []).forEach((s) => c.push(`<span class="chip gap">No section: ${esc(s)}</span>`));
+      if (r.sr) c.push('<span class="chip gap">Needs sources</span>');
+      if ((r.tg || []).includes("update")) c.push('<span class="chip gap">Tagged outdated</span>');
+      if (!r.g) c.push('<span class="chip ok">No gaps found</span>');
+    }
+    if (r.w && r.ct) c.push('<span class="chip ok">Cites this StatPearls article</span>');
+    if (r._check) c.push('<span class="chip">Double-check match</span>');
+    return '<div class="chips">' + c.join("") + "</div>";
+  }
+  function rowHtml(r) {
+    const open = state.open.has(r.n);
+    const badges = `<span class="chip kind">${esc(r.k)}</span>` + (r.f.includes("a") ? '<span class="chip">Archived</span>' : "") + (r.f.includes("n") ? '<span class="chip">Nursing</span>' : "");
+    let wp;
+    if (r.w) wp = `<div class="t1">${ext(wpUrl(r.w) + (r.fr ? "#" + encodeURIComponent(r.fr.replace(/ /g, "_")) : ""), r.w + (r.fr ? " § " + r.fr : ""))}</div><div class="sub2">${esc(r.d || "")}</div>`;
+    else if (r.s === "none") wp = `<div class="sub2">None found${r.nr ? ". Closest search hit: " + ext(wpUrl(r.nr), r.nr) : ""}${r.dab ? ". Disambiguation page: " + ext(wpUrl(r.dab), r.dab) : ""}</div>`;
+    else wp = '<div class="sub2">Not compared</div>';
+    let html = `<tr class="row${open ? " open" : ""}" data-n="${r.n}" tabindex="0" aria-expanded="${open}">
+      <td><div class="t1"><span class="caret">›</span>${esc(r.t)}</div><div class="sub2 meta">${badges}${r.u ? '<span class="when">updated ' + esc(r.u) + "</span>" : ""}</div></td>
+      <td>${wp}</td>
+      <td>${r.w ? `<span class="chip">${esc(r.q || "Unassessed")}</span>` : ""}</td>
+      <td class="num">${r.w ? fmt(r.pv) : ""}</td>
+      <td>${gapChips(r)}</td>
+      <td class="num">${r.s === "article" ? r.pr.toFixed(1) : ""}</td></tr>`;
+    if (open) html += `<tr class="detail"><td colspan="6">${detailHtml(r)}</td></tr>`;
+    return html;
+  }
+  function citation(r) {
+    const mon = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let date = r.u || "";
+    const m = date.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/);
+    if (m) date = (m[3] ? Number(m[3]) + " " : "") + mon[Number(m[2]) - 1] + " " + m[1];
+    const au = (r.au || []).length ? `|vauthors=${r.au.join(", ")} ` : "";
+    const title = r.t.replace(/\s*\((Archived|Nursing)\)/g, "");
+    return `<ref name="StatPearls-${r.n}">{{cite book ${au}|chapter=${title} |title=StatPearls |publisher=StatPearls Publishing |location=Treasure Island (FL) |date=${date} |pmid=${r.p} |chapter-url=${spUrl(r)}}}</ref>`;
+  }
+  function detailHtml(r) {
+    const sp = (r.ss || []).map((i) => SEC[i]).filter((s) => !BOILER.has(s));
+    const miss = new Set(r.ms || []), pres = new Set(r.ps || []);
+    const spList = sp.length ? "<ul>" + sp.map((s) => {
+      const lab = MAP[s];
+      let mark = '<span class="mark na">·</span>', note = "";
+      if (r.s === "article" && lab && miss.has(lab)) { mark = '<span class="mark no">✗</span>'; note = ` <span class="note">no “${esc(lab)}” section on Wikipedia</span>`; }
+      else if (r.s === "article" && lab && pres.has(lab)) { mark = '<span class="mark yes">✓</span>'; note = ` <span class="note">Wikipedia has a matching section</span>`; }
+      return `<li>${mark}<span>${esc(s)}${note}</span></li>`;
+    }).join("") + "</ul>" : '<p class="note">No section list is available for this article (usual for archived ones).</p>';
+    let wp;
+    const sug = r.sg || r.t;
+    if (r.s === "article" || r.s === "within") {
+      const how = { exact: "Matched by title", redirect: "Matched through a redirect" + (r.ma ? " from “" + esc(r.ma) + "”" : ""), variant: "Matched by a variant of the title" + (r.ma ? ": “" + esc(r.ma) + "”" : ""),
+        search: "Found by Wikipedia search", section: "“" + esc(r.ma || r.t) + "” redirects to a section of this article", redirect: "“" + esc(r.ma || r.t) + "” redirects here, but the article does not give that name in its opening. It may be a broader topic, or a synonym the article does not mention", broader: "Only the broader title “" + esc(r.w) + "” exists", related: "Closest article found by Wikipedia search" }[r.c] || "";
+      const tags = { medref: "more medical citations needed", refimprove: "more citations needed", primary: "relies on primary sources", update: "needs update", expand: "section needs expansion", stub: "stub template" };
+      wp = `<p class="note">${how}. ${fmt(r.l)} bytes · ${fmt(r.r)} references · ${fmt(r.pv)} views in 30 days${r.i ? " · " + esc(r.i) + " importance (WikiProject Medicine)" : ""}${r.cn ? " · " + r.cn + " “citation needed”" : ""}</p>`
+        + ((r.tg || []).length ? `<p class="note">Clean-up tags: ${r.tg.map((t) => tags[t] || t).join(", ")}.</p>` : "")
+        + (r.ct ? '<p class="note">Already cites this StatPearls article.</p>' : r.ca ? '<p class="note">Cites StatPearls, but not this article.</p>' : '<p class="note">Does not cite StatPearls.</p>')
+        + (r.wh && r.wh.length ? "<ul>" + r.wh.map((h) => `<li><span class="mark na">·</span><span>${esc(h)}</span></li>`).join("") + "</ul>" : (r.s === "article" ? '<p class="note">The article has no section headings.</p>' : ""))
+        + `<div class="links">${ext(wpUrl(r.w), "Read")}${ext("https://en.wikipedia.org/w/index.php?action=edit&title=" + encodeURIComponent(r.w), "Edit")}${ext(wpUrl("Talk:" + r.w), "Talk")}`
+        + (r.s === "within" ? ext("https://en.wikipedia.org/w/index.php?action=edit&title=" + encodeURIComponent(sug), "Start “" + sug + "”") : "") + "</div>";
+    } else if (r.s === "none") {
+      wp = `<p class="note">No article or redirect was found under any form of the title, and Wikipedia search returned nothing close.</p>
+        <div class="links">${ext("https://en.wikipedia.org/w/index.php?fulltext=1&search=" + encodeURIComponent(sug), "Search Wikipedia")}${ext("https://en.wikipedia.org/w/index.php?action=edit&title=" + encodeURIComponent(sug), "Start “" + sug + "”")}</div>`;
+    } else wp = '<p class="note">Case studies are not encyclopedia topics, so they are not compared.</p>';
+    const cite = citation(r);
+    return `<div class="dgrid">
+      <div><h3>StatPearls</h3><p class="note">${(r.au || []).length ? esc(r.au.slice(0, 4).join(", ")) + (r.au.length > 4 ? " et al." : "") + " · " : ""}PMID ${esc(r.p)} · ${esc(r.n)}</p>${spList}<div class="links">${ext(spUrl(r), "Open on NCBI Bookshelf")}${ext("https://pubmed.ncbi.nlm.nih.gov/" + r.p + "/", "PubMed")}</div></div>
+      <div><h3>English Wikipedia</h3>${wp}</div>
+      <div class="cite"><span class="lbl">Citation to paste into Wikipedia</span><pre>${esc(cite)}</pre><button class="act" type="button" data-copy="${esc(cite)}">Copy citation</button></div>
+    </div>`;
+  }
+
+  // ---- draw
+  const PER = 50;
+  let current = [];
+  function draw() {
+    const base = ROWS.filter((r) => passes(r, true));
+    const c = { none: 0, within: 0, article: 0, all: base.length };
+    base.forEach((r) => { if (c[r.s] != null) c[r.s]++; });
+    ["none", "within", "article", "all"].forEach((t) => { $("n-" + t).textContent = fmt(c[t]); $("tab-" + t).setAttribute("aria-selected", state.tab === t); });
+    current = sorted(state.tab === "all" ? base : base.filter((r) => r.s === state.tab));
+    const pages = Math.max(1, Math.ceil(current.length / PER));
+    state.page = Math.min(state.page, pages - 1);
+    const slice = current.slice(state.page * PER, state.page * PER + PER);
+    $("tbody").innerHTML = slice.length ? slice.map(rowHtml).join("") : '<tr><td colspan="6" class="empty">Nothing matches these filters. Clear the search box or untick a filter.</td></tr>';
+    $("count").innerHTML = `<b>${fmt(current.length)}</b> StatPearls article${current.length === 1 ? "" : "s"} in this list`;
+    $("pageinfo").textContent = `Page ${state.page + 1} of ${fmt(pages)}`;
+    $("prev").disabled = state.page === 0; $("next").disabled = state.page >= pages - 1;
+  }
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2200); }
+  async function copy(text, done) {
+    try { await navigator.clipboard.writeText(text); toast(done); }
+    catch (e) {
+      const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand("copy"); } catch (e2) {}
+      ta.remove(); toast(ok ? done : "Copying is blocked here. Open the page in a browser tab and try again.");
+    }
+  }
+
+  // ---- events
+  document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
+    state.tab = b.dataset.tab; state.page = 0;
+    if (state.tab !== "article" && state.tab !== "all" && $("sort").value === "pr") $("sort").value = "t";
+    if (state.tab === "article" && $("sort").value === "t") $("sort").value = "pr";
+    try { localStorage.setItem("spw:tab", state.tab); } catch (e) {}
+    draw();
+  }));
+  ["type", "gap", "cls", "sort", "hideArchived", "hideNursing", "onlyUncited", "onlyCheck"].forEach((id) => $(id).addEventListener("change", () => { state.page = 0; draw(); }));
+  let timer; $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => {
+    state.page = 0;
+    if (/nbk\d+/i.test($("q").value)) { state.tab = "all"; $("hideArchived").checked = false; $("hideNursing").checked = false; const m = $("q").value.toUpperCase().match(/NBK\d+/); state.open.add(m[0]); }
+    draw(); }, 120); });
+  $("prev").addEventListener("click", () => { state.page--; draw(); window.scrollTo({ top: document.querySelector(".tablebox").offsetTop - 12 }); });
+  $("next").addEventListener("click", () => { state.page++; draw(); window.scrollTo({ top: document.querySelector(".tablebox").offsetTop - 12 }); });
+  function toggle(tr) { const n = tr.dataset.n; state.open.has(n) ? state.open.delete(n) : state.open.add(n); draw(); }
+  $("tbody").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-copy]"); if (btn) { copy(btn.dataset.copy, "Citation copied"); return; }
+    if (e.target.closest("a") || e.target.closest("tr.detail")) return;
+    const tr = e.target.closest("tr.row"); if (tr) toggle(tr);
+  });
+  $("tbody").addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr.row")) { e.preventDefault(); const n = e.target.dataset.n; toggle(e.target); const again = $("tbody").querySelector(`tr.row[data-n="${n}"]`); if (again) again.focus(); } });
+
+  const gapText = (r) => r.s === "none" ? "No article" : r.s === "within" ? (STATUS[r.c] || "Inside another article")
+    : r.s === "article" ? [r.z === "stub" ? "Stub" : r.z === "short" ? "Short" : "", ...(r.ms || []).map((s) => "No section: " + s), r.sr ? "Needs sources" : ""].filter(Boolean).join("; ") : "";
+  $("copyWiki").addEventListener("click", () => {
+    const max = 500, list = current.slice(0, max);
+    const lines = ['{| class="wikitable sortable"', "! StatPearls article !! English Wikipedia !! Class !! Views (30 d) !! Gaps"];
+    list.forEach((r) => lines.push("|-", `| [${spUrl(r)} ${r.t.replace(/[\[\]|]/g, " ")}] || ${r.w ? "[[" + r.w + (r.fr ? "#" + r.fr : "") + "]]" : r.s === "none" ? "[[" + (r.sg || r.t) + "]]" : ""} || ${r.w ? r.q || "" : ""} || ${r.w ? r.pv : ""} || ${gapText(r)}`));
+    lines.push("|}");
+    copy(lines.join("\n"), `Wikitext table copied (${fmt(list.length)}${current.length > max ? " of " + fmt(current.length) : ""} rows)`);
+  });
+  $("copyTsv").addEventListener("click", () => {
+    const head = ["StatPearls article", "StatPearls URL", "PMID", "Type", "StatPearls updated", "Status", "Wikipedia article", "Class", "Views 30 d", "Bytes", "References", "Cites this StatPearls article", "Gaps", "Priority"];
+    const st = { none: "No article", within: "Only inside another article", article: "Has its own article", skip: "Not compared" };
+    const lines = [head.join("\t")].concat(current.map((r) => [r.t, spUrl(r), r.p, r.k, r.u, st[r.s], r.w || "", r.w ? r.q : "", r.w ? r.pv : "", r.w ? r.l : "", r.w ? r.r : "", r.w ? (r.ct ? "yes" : "no") : "", gapText(r), r.s === "article" ? r.pr : ""].join("\t")));
+    copy(lines.join("\n"), `${fmt(current.length)} rows copied. Paste into a spreadsheet.`);
+  });
+
+  if (state.tab !== "article" && state.tab !== "all") $("sort").value = "t";
+  draw();
+})();
+</script>
+
+</body>
+</html>

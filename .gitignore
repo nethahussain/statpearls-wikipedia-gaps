@@ -1,0 +1,6 @@
+data/cache/
+.claude/
+__pycache__/
+.DS_Store
+# single-file copy of the page with the data embedded; rebuilt by pipeline/3_build.py
+StatPearls Wikipedia gap finder.html
