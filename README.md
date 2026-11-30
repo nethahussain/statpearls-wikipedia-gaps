@@ -58,6 +58,13 @@ python3 pipeline/3_build.py
    GitHub Pages serves) plus `StatPearls Wikipedia gap finder.html`, a single-file copy with the
    data embedded that opens by double-click. Commit and push `docs/` to update the live tool.
 
+## Automatic refresh
+
+`.github/workflows/refresh.yml` runs the three steps on GitHub every Monday and publishes the
+result. A build that lost many articles or matches is not published (`pipeline/check_build.py`).
+To start it by hand: Actions tab → “Refresh data” → “Run workflow”. Tick “dry run” for a
+five-minute test on a 150-article sample that publishes nothing.
+
 ## Files
 
 | Path | What it is |

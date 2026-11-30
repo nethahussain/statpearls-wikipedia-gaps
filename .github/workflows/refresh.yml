@@ -1,0 +1,63 @@
+name: Refresh data
+
+# Rebuilds the whole list every week: new StatPearls articles, fresh title matching,
+# fresh Wikipedia facts. Takes about an hour and a half. It can also be started by hand
+# from the Actions tab ("Run workflow"); tick "dry run" for a five-minute test on a sample
+# that publishes nothing.
+on:
+  schedule:
+    - cron: "17 3 * * 1"   # Mondays, 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Quick test on a 150-article sample; nothing is published"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash   # with pipefail, so a failing script fails the step even when its output is piped
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      # Wikimedia asks scripts to identify themselves with a contact; the repository is the contact
+      WIKI_CONTACT: https://github.com/${{ github.repository }}
+      SP_SAMPLE: ${{ inputs.dry_run && '150' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: StatPearls list from NCBI
+        run: python3 -u pipeline/1_fetch_statpearls.py 2>&1 | tr '\r' '\n' | awk 'NR % 20 == 1 || !/^  /'
+      - name: Match against Wikipedia
+        run: python3 -u pipeline/2_match_wikipedia.py 2>&1 | tr '\r' '\n' | awk 'NR % 50 == 1 || !/^  /'
+      - name: Build the page
+        run: python3 pipeline/3_build.py
+      - name: Check the result
+        run: python3 pipeline/check_build.py
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs data/statpearls.json data/wikipedia.json
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git commit -m "Weekly data refresh"
+          git push
+      - name: Ask GitHub Pages to rebuild
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || true

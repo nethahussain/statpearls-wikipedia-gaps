@@ -474,7 +474,6 @@ details.about ul { padding-left: 20px; }
       if (!r.ct) steps.push({ t: "Cite StatPearls where you draw on it. The article does not cite this StatPearls article yet; the reference is ready to copy below." });
       if (!r.g && r.ct) steps.push({ t: "No gaps were found by these checks. The article already cites this StatPearls article." });
       if (r._check) steps.unshift({ t: `First confirm that “${r.w}” really is the same topic as the StatPearls article. This match is flagged for a second look.` });
-      if ((r.ms || []).length) { text = outline(r, r.ms, false); textLabel = "Headings to add"; }
     } else if (r.s === "none") {
       steps.push({ t: "Check that the topic is not already covered under another name.", links: [["https://en.wikipedia.org/w/index.php?fulltext=1&search=" + encodeURIComponent(sg), "Search Wikipedia"]] });
       if (r.nr) steps.push({ t: `The closest article found is “${r.nr}”. If it is the same topic, create a redirect instead of a new article: #REDIRECT [[${r.nr}]]`, links: [[wpUrl(r.nr), "Open " + r.nr]] });

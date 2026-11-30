@@ -148,8 +148,21 @@ def fetch_abstracts(pmids):
 
 def main():
     arts = cached("articles.json", fetch_articles)
-    secs = cached("sections_numbered.json", fetch_sections)
-    cached("abstracts.json", lambda: fetch_abstracts([a["pmid"] for a in arts]))   # read by step 3
+    sample = int(os.environ.get("SP_SAMPLE") or 0)
+    if sample:
+        # quick test of the whole pipeline (used by the GitHub workflow's dry run): an evenly
+        # spread sample of articles, no section headings. Never use this for the published list.
+        arts = sorted(arts, key=lambda a: a["title"].lower())
+        arts = arts[::max(1, len(arts) // sample)][:sample]
+        secs = {}
+        print(f"SAMPLE MODE: {len(arts)} articles, section headings skipped")
+        ab_path = os.path.join(CACHE, "abstracts.json")
+        if not os.path.exists(ab_path):
+            with open(ab_path, "w") as f:
+                json.dump(fetch_abstracts([a["pmid"] for a in arts]), f)
+    else:
+        secs = cached("sections_numbered.json", fetch_sections)
+        cached("abstracts.json", lambda: fetch_abstracts([a["pmid"] for a in arts]))   # read by step 3
     n_with = 0
     for a in arts:
         pairs = secs.get(a["nbk"], [])
