@@ -46,6 +46,10 @@ SECTION_MAP = {
     "Mechanism": ("Mechanism", r"mechanism|physiolog|function|regulation|process"),
     "Related Testing": ("Testing", r"test|measure|diagnos|assay|clinical"),
 }
+import sys
+sys.path.insert(0, HERE)
+import specialties  # noqa: E402
+
 _spec = importlib.util.spec_from_file_location("matcher", os.path.join(HERE, "2_match_wikipedia.py"))
 matcher = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(matcher)
@@ -93,6 +97,15 @@ def build_rows():
     with open(os.path.join(DATA, "wikipedia.json")) as f:
         wp = json.load(f)
     matches, pages = wp["matches"], wp["pages"]
+    wd_spec = wp.get("wd_specialty", {})
+    abstracts = {}
+    ab_path = os.path.join(DATA, "cache", "abstracts.json")   # written by step 1; titles alone still work
+    if os.path.exists(ab_path):
+        with open(ab_path) as f:
+            abstracts = json.load(f)
+    else:
+        print("note: data/cache/abstracts.json is missing, specialties use titles only (run step 1)")
+    spec_index = {k: i for i, (k, _, _) in enumerate(specialties.SPECIALTIES)}
     rows = []
     sec_names, sec_index = [], {}
 
@@ -109,7 +122,9 @@ def build_rows():
         row = {"n": a["nbk"], "p": a["pmid"], "t": a["title"], "k": m["type"],
                "f": "".join(x[0] for x in m["flags"]), "u": iso(a["updated"]),
                "au": a.get("authors", []) if isinstance(a.get("authors"), list) else [],
-               "ss": [sec_id(x) for x in a["sections"]]}
+               "ss": [sec_id(x) for x in a["sections"]],
+               "sn": a.get("secnums") or [],               # section numbers -> anchors on the Bookshelf page
+               "ch": a.get("chapter", "")}
         # a Wikipedia-style title for an article that does not exist yet
         row["sg"] = matcher.sentence_case(matcher.parse_title(a["title"])[4])
         core = matcher.parse_title(a["title"])[2][0][0]
@@ -193,6 +208,12 @@ def build_rows():
                 + int(sources) + int("update" in pg["tags"])
             row["g"] = gaps
             row["pr"] = round(gaps * math.log10(pg["views"] + 10), 1)
+        wd = wd_spec.get(row.get("w", ""), []) if row["s"] == "article" else []
+        row["sp"] = [spec_index[k] for k in specialties.classify(a["title"], abstracts.get(a["pmid"], ""),
+                                                                 row["k"], a["sections"], wd)]
+        if row["s"] == "none":
+            # titles the live refresh tries, to see whether the article has been written since
+            row["cd"] = [c for c, level in matcher.parse_title(a["title"])[2] if level != "broader"][:6]
         rows.append(row)
     return rows, wp.get("generated", ""), sec_names
 
@@ -200,7 +221,13 @@ def build_rows():
 def main():
     rows, generated, sec_names = build_rows()
     payload = {"generated": generated, "sec": sec_names,
-               "map": {k: v[0] for k, v in SECTION_MAP.items()}, "rows": rows}
+               # StatPearls heading -> [Wikipedia label, pattern that a Wikipedia heading must match]
+               "map": {k: [v[0], v[1]] for k, v in SECTION_MAP.items()},
+               "spec": [[k, label, int(member)] for k, label, member in specialties.SPECIALTIES],
+               # the same rules the page uses when it re-checks Wikipedia live
+               "live": {"med": matcher.MED_RE.pattern, "nontopic": sorted(matcher.NONTOPIC_PROJECTS),
+                        "tags": matcher.TAG_PATTERNS, "cn": matcher.CN_PATTERN, "classes": matcher.CLASS_RANK},
+               "rows": rows}
     data_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(SITE, "data.json"), "w") as f:
         f.write(data_json)

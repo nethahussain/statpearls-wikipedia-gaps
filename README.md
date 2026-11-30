@@ -12,9 +12,19 @@ the gaps StatPearls could help fill:
 
 **Live tool: https://nethahussain.github.io/statpearls-wikipedia-gaps/**
 
-Paste a StatPearls link such as `https://www.ncbi.nlm.nih.gov/books/NBK551723/` in the search
-box to jump to that article. Each row opens to a section-by-section comparison and a ready
-`{{cite book}}` reference. The lists can be copied as a wikitext table or for a spreadsheet.
+What the page does:
+
+- **Find a topic.** Paste a StatPearls link such as `https://www.ncbi.nlm.nih.gov/books/NBK551723/`
+  in the search box to jump to that article.
+- **Filter by specialty.** General (internal) medicine with its subspecialties, radiology and
+  nuclear medicine, and 25 more. Rules are in `pipeline/specialties.py`.
+- **See how to bridge each gap.** Every row opens to a section-by-section comparison, a list of
+  steps (which section to add and where, which StatPearls section covers it, when a redirect is
+  the better fix), an outline to copy and a ready `{{cite book}}` reference.
+- **Refresh from Wikipedia.** The green button re-reads the articles in the current list live
+  from Wikipedia in the browser and recomputes their gaps. It also notices when a missing
+  article has been written. New StatPearls articles and re-matching need the scripts below.
+- **Export.** Copy the current list as a wikitext table or for a spreadsheet.
 
 StatPearls is CC BY-NC-ND 4.0: cite it, do not copy its text into Wikipedia.
 
@@ -35,9 +45,10 @@ WIKI_CONTACT="https://en.wikipedia.org/wiki/User:YourUserName" python3 pipeline/
 python3 pipeline/3_build.py
 ```
 
-1. `1_fetch_statpearls.py` – article list, authors, update dates and section headings from the
-   NCBI E-utilities API (about 6 minutes). Delete `data/cache/articles.json` and
-   `data/cache/sections.json` first to pick up new StatPearls articles.
+1. `1_fetch_statpearls.py` – article list, authors, update dates, section headings and abstracts
+   from the NCBI E-utilities API (about 10 minutes). Delete `data/cache/articles.json`,
+   `data/cache/sections_numbered.json` and `data/cache/abstracts.json` first to pick up new
+   StatPearls articles. The abstracts stay in the cache and are only used to assign specialties.
 2. `2_match_wikipedia.py` – finds the Wikipedia article for each title and reads its size,
    class, views, headings, references and clean-up tags (about an hour). Wikimedia allows 200
    requests a minute only when the User-Agent carries a contact, hence `WIKI_CONTACT`; without
@@ -54,6 +65,7 @@ python3 pipeline/3_build.py
 | `docs/` | The live page and its data |
 | `pipeline/app.html` | Page template (edit this, then run step 3) |
 | `pipeline/3_build.py` | Gap rules: section mapping, stub/short limits, priority |
+| `pipeline/specialties.py` | Specialty rules: title terms, abstract terms, Wikidata labels |
 | `data/` | Downloaded StatPearls list and Wikipedia facts (the cache is not in the repository) |
 
 ## Known limits
@@ -63,5 +75,8 @@ python3 pipeline/3_build.py
 - Title matching can pick the wrong page for generic titles. Such rows carry a
   “Double-check match” flag (no medical WikiProject on the page, found by search, or
   matched on under half of the title's words).
+- Specialties come from keywords and from Wikidata, so some articles are filed too widely
+  and about 8% are not classified at all.
+- Suggestions follow from the detected gaps by rule; they do not read the article.
 - “No Wikipedia article” means no page or redirect under the title's variants and nothing
   close in search. The topic may still be described under a quite different name.

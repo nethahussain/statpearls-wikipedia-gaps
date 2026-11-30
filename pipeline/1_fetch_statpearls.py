@@ -114,15 +114,47 @@ def fetch_sections():
         tail = item[0].rsplit(".s", 1)[-1]
         return int(tail) if tail.isdigit() else 999
 
-    return {k: [t for _, t in sorted(v, key=order)] for k, v in secs.items()}
+    # [number, title]: the number gives the anchor of the section on the Bookshelf page (#article-28500.s3)
+    return {k: [[order(x), x[1]] for x in sorted(v, key=order)] for k, v in secs.items()}
+
+
+# ---------------------------------------------------------------- abstracts
+def fetch_abstracts(pmids):
+    """PMID -> abstract text. Used only to work out the specialty of each article."""
+    import xml.etree.ElementTree as ET
+    out = {}
+    for i in range(0, len(pmids), 200):
+        chunk = pmids[i:i + 200]
+        body = urllib.parse.urlencode({"db": "pubmed", "id": ",".join(chunk), "retmode": "xml", "tool": TOOL}).encode()
+        for attempt in range(6):
+            try:
+                req = urllib.request.Request(EUTILS + "efetch.fcgi", data=body, headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=180) as r:
+                    root = ET.fromstring(r.read())
+                break
+            except Exception as e:  # noqa
+                print(f"  retry {attempt+1} after error: {e}", file=sys.stderr)
+                time.sleep(3 + attempt * 5)
+        else:
+            raise SystemExit("NCBI efetch failed repeatedly")
+        time.sleep(PAUSE)
+        for doc in root.iter("BookDocument"):
+            pmid = doc.findtext("PMID") or ""
+            out[pmid] = " ".join("".join(t.itertext()).strip() for t in doc.iter("AbstractText"))
+        print(f"  abstracts {min(i+200, len(pmids))}/{len(pmids)}", end="\r", flush=True)
+    print()
+    return out
 
 
 def main():
     arts = cached("articles.json", fetch_articles)
-    secs = cached("sections.json", fetch_sections)
+    secs = cached("sections_numbered.json", fetch_sections)
+    cached("abstracts.json", lambda: fetch_abstracts([a["pmid"] for a in arts]))   # read by step 3
     n_with = 0
     for a in arts:
-        a["sections"] = secs.get(a["nbk"], [])
+        pairs = secs.get(a["nbk"], [])
+        a["sections"] = [t for _, t in pairs]
+        a["secnums"] = [n for n, _ in pairs]
         n_with += bool(a["sections"])
     arts.sort(key=lambda a: a["title"].lower())
     with open(os.path.join(DATA, "statpearls.json"), "w") as f:

@@ -115,6 +115,13 @@ tr.detail td { background: var(--raised); padding: 4px 12px 18px 12px; }
 .cite pre { margin: 6px 0 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
   font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+button.act.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+button.act.primary:hover { filter: brightness(1.08); }
+.steps { margin: 6px 0 10px; padding-left: 22px; display: flex; flex-direction: column; gap: 5px; max-width: 92ch; }
+.steps a { white-space: nowrap; }
+.bridge { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+.bridge pre, .cite pre { margin: 6px 0 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
 .pager { display: flex; gap: 10px; align-items: center; justify-content: center; }
 .empty { padding: 36px 16px; text-align: center; color: var(--muted); }
 details.about { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
@@ -150,6 +157,7 @@ details.about ul { padding-left: 20px; }
       <label for="q">Find a topic, or paste a StatPearls link</label>
       <input type="search" id="q" placeholder="e.g. vasoconstriction, NBK551723, https://www.ncbi.nlm.nih.gov/books/NBK551723/" autocomplete="off">
     </div>
+    <div class="field"><label for="spec">Specialty</label><select id="spec"></select></div>
     <div class="field"><label for="type">StatPearls type</label><select id="type"></select></div>
     <div class="field"><label for="gap">Gap</label><select id="gap"></select></div>
     <div class="field"><label for="cls">Wikipedia class</label><select id="cls"></select></div>
@@ -167,6 +175,8 @@ details.about ul { padding-left: 20px; }
   <div class="bar">
     <div class="count" id="count"></div>
     <div class="btns">
+      <button class="act primary" id="refresh" type="button">Refresh this list from Wikipedia</button>
+      <button class="act" id="rstop" type="button" hidden>Stop</button>
       <button class="act" id="copyWiki" type="button">Copy list as wikitext</button>
       <button class="act" id="copyTsv" type="button">Copy list for a spreadsheet</button>
     </div>
@@ -194,6 +204,9 @@ details.about ul { padding-left: 20px; }
       <li><b>Section gaps.</b> StatPearls headings are compared with the headings of the Wikipedia article, for example “History and Physical” against “Signs and symptoms”. Only headings are compared, so a topic covered in running text without a heading of its own still shows as a gap.</li>
       <li><b>Other gaps.</b> “Stub” means Stub class or under 4,000 bytes. “Short” means Start class or under 10,000 bytes. “Needs sources” means a citation clean-up tag, two or more “citation needed” tags, or fewer than five references.</li>
       <li><b>Priority.</b> Number of gaps (stub counts 2, at most 5 missing sections count) multiplied by log10 of the article's views in the last 30 days. It only ranks articles that exist, because a missing article has no views.</li>
+      <li><b>Specialty.</b> An article is filed under a specialty when its StatPearls title contains one of that specialty's terms, when its abstract uses several of them, or when Wikidata records that health specialty for the matched Wikipedia article. Drug articles are recognised by their section layout and anatomy to biochemistry by the title prefix. An article can sit in several specialties. “General (internal) medicine” includes cardiology, pulmonology, gastroenterology, nephrology, endocrinology, hematology, infectious diseases, rheumatology, allergy and geriatrics. “Radiology and nuclear medicine” covers imaging techniques, image-guided procedures and conditions whose abstract is mostly about imaging.</li>
+      <li><b>Suggestions.</b> Each row opens to a list of steps that follow from its gaps: which section to add and where Wikipedia's medical manual of style puts it, which StatPearls section covers it, when a redirect is the better fix, and an outline to copy. They are rules applied to the data, not a reading of the article, so check them against the page.</li>
+      <li><b>Refresh.</b> “Refresh this list from Wikipedia” re-reads the articles in the list you are looking at straight from Wikipedia in your browser: size, class, views, headings, references and clean-up tags, and for topics without an article whether one now exists under the same title. Gaps and priority are recomputed with the same rules. It does not look for new StatPearls articles or redo the title matching; those come from re-running the scripts. Refreshed values last until you reload the page.</li>
       <li><b>No language model</b> is used anywhere. The same inputs always give the same list.</li>
     </ul>
   </details>
@@ -221,7 +234,8 @@ details.about ul { padding-left: 20px; }
       return;
     }
   }
-  const ROWS = payload.rows, SEC = payload.sec, MAP = payload.map;
+  const ROWS = payload.rows, SEC = payload.sec, MAP = payload.map, SPEC = payload.spec || [];
+  const LAB = (s) => (MAP[s] ? MAP[s][0] : null);
   const BOILER = new Set(["Continuing Education Activity", "Review Questions", "Enhancing Healthcare Team Outcomes", "Introduction", "Definition/Introduction"]);
   ROWS.forEach((r, i) => { r._i = i; r._lt = (r.t + " " + (r.w || "") + " " + (r.nr || "")).toLowerCase(); r._check = (r.s === "article" || r.s === "within") && (!r.m || r.ck || r.c === "search" || r.c === "related") ? 1 : 0; });
   if (payload.generated) $("gen").textContent = "Wikipedia was read on " + payload.generated + ".";
@@ -236,6 +250,13 @@ details.about ul { padding-left: 20px; }
   const secs = [...count(ROWS, (r) => r.ms)].sort((a, b) => b[1] - a[1]);
   $("gap").innerHTML = '<option value="">Any</option><option value="any1">At least one gap</option><option value="stub">Stub</option><option value="short">Stub or short</option><option value="sources">Needs sources</option><option value="update">Tagged as outdated</option>' +
     '<optgroup label="No section for…">' + secs.map(([k, n]) => `<option value="sec:${esc(k)}">${esc(k)} (${fmt(n)})</option>`).join("") + "</optgroup>";
+  const spCount = SPEC.map((x, i) => ROWS.filter((r) => (r.sp || []).includes(i)).length);
+  const spOpt = (i) => `<option value="${i}">${esc(SPEC[i][1])} (${fmt(spCount[i])})</option>`;
+  $("spec").innerHTML = '<option value="">All specialties</option>'
+    + SPEC.map((x, i) => (x[0] === "general-medicine" ? `<option value="${i}">${esc(x[1])}, all (${fmt(spCount[i])})</option>` : "")).join("")
+    + '<optgroup label="Within general medicine">' + SPEC.map((x, i) => (x[2] ? spOpt(i) : "")).join("") + "</optgroup>"
+    + '<optgroup label="Other specialties">' + SPEC.map((x, i) => (!x[2] && x[0] !== "general-medicine" ? spOpt(i) : "")).join("") + "</optgroup>"
+    + `<option value="none">Not classified (${fmt(ROWS.filter((r) => !(r.sp || []).length).length)})</option>`;
   $("cls").innerHTML = '<option value="">Any</option>' + ["Stub", "Start", "C", "B", "GA", "FA", "Unassessed"].map((c) => `<option>${c}</option>`).join("");
 
   // ---- filtering
@@ -244,6 +265,8 @@ details.about ul { padding-left: 20px; }
     if ($("hideNursing").checked && r.f.includes("n")) return false;
     if (!ignoreTab && state.tab !== "all" && r.s !== state.tab) return false;
     const type = $("type").value; if (type && r.k !== type) return false;
+    const sp = $("spec").value;
+    if (sp === "none") { if ((r.sp || []).length) return false; } else if (sp !== "" && !(r.sp || []).includes(Number(sp))) return false;
     const q = $("q").value.trim().toLowerCase();
     if (q) {
       const nbk = q.match(/nbk\d+/);
@@ -289,6 +312,9 @@ details.about ul { padding-left: 20px; }
       if (!r.g) c.push('<span class="chip ok">No gaps found</span>');
     }
     if (r.w && r.ct) c.push('<span class="chip ok">Cites this StatPearls article</span>');
+    if (r.c === "new") c.push('<span class="chip ok">New since the list was built</span>');
+    if (r._gone) c.push('<span class="chip none">Page no longer exists</span>');
+    if (r._live) c.push('<span class="chip">Checked just now</span>');
     if (r._check) c.push('<span class="chip">Double-check match</span>');
     return '<div class="chips">' + c.join("") + "</div>";
   }
@@ -322,17 +348,17 @@ details.about ul { padding-left: 20px; }
     const sp = (r.ss || []).map((i) => SEC[i]).filter((s) => !BOILER.has(s));
     const miss = new Set(r.ms || []), pres = new Set(r.ps || []);
     const spList = sp.length ? "<ul>" + sp.map((s) => {
-      const lab = MAP[s];
+      const lab = LAB(s);
       let mark = '<span class="mark na">·</span>', note = "";
       if (r.s === "article" && lab && miss.has(lab)) { mark = '<span class="mark no">✗</span>'; note = ` <span class="note">no “${esc(lab)}” section on Wikipedia</span>`; }
       else if (r.s === "article" && lab && pres.has(lab)) { mark = '<span class="mark yes">✓</span>'; note = ` <span class="note">Wikipedia has a matching section</span>`; }
-      return `<li>${mark}<span>${esc(s)}${note}</span></li>`;
+      return `<li>${mark}<span>${secUrl(r, s) ? ext(secUrl(r, s), s) : esc(s)}${note}</span></li>`;
     }).join("") + "</ul>" : '<p class="note">No section list is available for this article (usual for archived ones).</p>';
     let wp;
     const sug = r.sg || r.t;
     if (r.s === "article" || r.s === "within") {
       const how = { exact: "Matched by title", redirect: "Matched through a redirect" + (r.ma ? " from “" + esc(r.ma) + "”" : ""), variant: "Matched by a variant of the title" + (r.ma ? ": “" + esc(r.ma) + "”" : ""),
-        search: "Found by Wikipedia search", disambig: "“" + esc(r.bs || r.t) + "” has several meanings on Wikipedia, so the medical page was chosen" + (r.ma ? " (“" + esc(r.ma) + "”)" : ""), section: "“" + esc(r.ma || r.t) + "” redirects to a section of this article", redirect: "“" + esc(r.ma || r.t) + "” redirects here, but the article does not give that name in its opening. It may be a broader topic, or a synonym the article does not mention", broader: "Only the broader title “" + esc(r.w) + "” exists", related: "Closest article found by Wikipedia search" }[r.c] || "";
+        search: "Found by Wikipedia search", "new": "Found during the live refresh; this page did not exist under that title when the list was built", disambig: "“" + esc(r.bs || r.t) + "” has several meanings on Wikipedia, so the medical page was chosen" + (r.ma ? " (“" + esc(r.ma) + "”)" : ""), section: "“" + esc(r.ma || r.t) + "” redirects to a section of this article", redirect: "“" + esc(r.ma || r.t) + "” redirects here, but the article does not give that name in its opening. It may be a broader topic, or a synonym the article does not mention", broader: "Only the broader title “" + esc(r.w) + "” exists", related: "Closest article found by Wikipedia search" }[r.c] || "";
       const tags = { medref: "more medical citations needed", refimprove: "more citations needed", primary: "relies on primary sources", update: "needs update", expand: "section needs expansion", stub: "stub template" };
       wp = `<p class="note">${how}. ${fmt(r.l)} bytes · ${fmt(r.r)} references · ${fmt(r.pv)} views in 30 days${r.i ? " · " + esc(r.i) + " importance (WikiProject Medicine)" : ""}${r.cn ? " · " + r.cn + " “citation needed”" : ""}</p>`
         + ((r.tg || []).length ? `<p class="note">Clean-up tags: ${r.tg.map((t) => tags[t] || t).join(", ")}.</p>` : "")
@@ -346,15 +372,145 @@ details.about ul { padding-left: 20px; }
     } else wp = '<p class="note">Case studies are not encyclopedia topics, so they are not compared.</p>';
     const cite = citation(r);
     return `<div class="dgrid">
-      <div><h3>StatPearls</h3><p class="note">${(r.au || []).length ? esc(r.au.slice(0, 4).join(", ")) + (r.au.length > 4 ? " et al." : "") + " · " : ""}PMID ${esc(r.p)} · ${esc(r.n)}</p>${spList}<div class="links">${ext(spUrl(r), "Open on NCBI Bookshelf")}${ext("https://pubmed.ncbi.nlm.nih.gov/" + r.p + "/", "PubMed")}</div></div>
+      <div><h3>StatPearls</h3><p class="note">${(r.au || []).length ? esc(r.au.slice(0, 4).join(", ")) + (r.au.length > 4 ? " et al." : "") + " · " : ""}PMID ${esc(r.p)} · ${esc(r.n)}</p>${(r.sp || []).length ? '<p class="note">Specialty: ' + esc(r.sp.map((i) => SPEC[i][1]).join(", ")) + "</p>" : ""}${spList}<div class="links">${ext(spUrl(r), "Open on NCBI Bookshelf")}${ext("https://pubmed.ncbi.nlm.nih.gov/" + r.p + "/", "PubMed")}</div></div>
       <div><h3>English Wikipedia</h3>${wp}</div>
+      ${bridgeHtml(r)}
       <div class="cite"><span class="lbl">Citation to paste into Wikipedia</span><pre>${esc(cite)}</pre><button class="act" type="button" data-copy="${esc(cite)}">Copy citation</button></div>
     </div>`;
   }
 
+  // ---- how to bridge a gap: rules that turn a row into steps and an outline
+  // label -> heading, level, order in Wikipedia's medical manual of style, parent heading, where it goes
+  const ADV = {
+    "Staging / classification": ["Classification", 2, 5, "", "before Signs and symptoms"],
+    "Signs and symptoms": ["Signs and symptoms", 2, 10, "", "as the first section after the lead"],
+    "Complications": ["Complications", 3, 12, "Signs and symptoms", "under Signs and symptoms, or under Prognosis if they are late effects"],
+    "Causes": ["Causes", 2, 20, "", "after Signs and symptoms"],
+    "Pathophysiology": ["Pathophysiology", 2, 30, "", "after Causes"],
+    "Mechanism": ["Mechanism", 2, 31, "", "after the lead"],
+    "Histopathology": ["Histopathology", 3, 42, "Diagnosis", "under Diagnosis"],
+    "Diagnosis": ["Diagnosis", 2, 40, "", "after Pathophysiology"],
+    "Testing": ["Testing", 3, 43, "Diagnosis", "under Diagnosis or Clinical significance"],
+    "Differential diagnosis": ["Differential diagnosis", 3, 44, "Diagnosis", "under Diagnosis"],
+    "Treatment": ["Treatment", 2, 50, "", "after Diagnosis"],
+    "Prognosis": ["Prognosis", 2, 60, "", "after Treatment"],
+    "Epidemiology": ["Epidemiology", 2, 70, "", "after Prognosis"],
+    "Medical uses": ["Medical uses", 2, 10, "", "as the first section after the lead"],
+    "Contraindications": ["Contraindications", 2, 14, "", "after Medical uses"],
+    "Adverse effects": ["Adverse effects", 2, 16, "", "after Contraindications"],
+    "Overdose / toxicity": ["Overdose", 2, 18, "", "after Adverse effects"],
+    "Mechanism of action": ["Mechanism of action", 3, 26, "Pharmacology", "under Pharmacology"],
+    "Technique": ["Technique", 2, 22, "", "after Medical uses and Contraindications"],
+    "Structure / function": ["Structure", 2, 10, "", "as the first section after the lead, followed by Function"],
+    "Structure": ["Structure", 2, 10, "", "as the first section after the lead"],
+    "Blood supply": ["Blood supply", 3, 11, "Structure", "under Structure"],
+    "Nerve supply": ["Nerve supply", 3, 12, "Structure", "under Structure"],
+    "Variation": ["Variation", 3, 13, "Structure", "under Structure"],
+    "Development": ["Development", 3, 14, "Structure", "under Structure"],
+    "Function": ["Function", 2, 20, "", "after Structure"],
+    "Clinical significance": ["Clinical significance", 2, 80, "", "after Function"],
+  };
+  // StatPearls headings that are about the course or the care team, not about the topic
+  const SKIP = new Set(["Continuing Education Activity", "Introduction", "Definition/Introduction", "Review Questions", "Enhancing Healthcare Team Outcomes",
+    "Deterrence and Patient Education", "Pearls and Other Issues", "Other Issues", "Consultations", "Personnel", "Preparation", "Equipment", "Administration", "Monitoring",
+    "Nursing, Allied Health, and Interprofessional Team Interventions", "Nursing, Allied Health, and Interprofessional Team Monitoring",
+    "Summary and Interprofessional Team Considerations", "Additional Considerations", "Patient Safety and Education", "Quality Control and Lab Safety"]);
+  function secUrl(r, name) {
+    const i = (r.ss || []).findIndex((x) => SEC[x] === name);
+    return i >= 0 && r.ch && (r.sn || [])[i] ? spUrl(r) + "#" + r.ch + ".s" + r.sn[i] : "";
+  }
+  const spSecFor = (r, label) => (r.ss || []).map((i) => SEC[i]).find((s) => LAB(s) === label) || "";
+  const refName = (r) => `<ref name="StatPearls-${r.n}" />`;
+  function outline(r, labels, full) {
+    const items = labels.filter((l) => ADV[l]).map((l) => ({ l, a: ADV[l] })).sort((x, y) => x.a[2] - y.a[2]);
+    const seen = new Set(), out = [];
+    let first = true;
+    const cite = () => { const c = first ? citation(r) : refName(r); first = false; return c; };
+    if (full) out.push(`'''${r.sg || r.t}''' is … ${cite()}`, "");
+    const emit = ({ l, a }) => {
+      if (seen.has(a[0])) return;
+      if (full && a[1] === 3 && a[3] && !seen.has(a[3])) { out.push(`== ${a[3]} ==`); seen.add(a[3]); }
+      seen.add(a[0]);
+      const eq = "=".repeat(a[1]);
+      out.push(`${eq} ${a[0]} ${eq}`, `<!-- In your own words, from StatPearls “${spSecFor(r, l)}” -->${cite()}`, "");
+    };
+    items.filter((x) => !full || x.a[2] < 80).forEach(emit);
+    if (full) {
+      // StatPearls sections with no standard Wikipedia counterpart ("Plain Films", "Nuclear Medicine") still make an outline
+      (r.ss || []).map((i) => SEC[i]).filter((x) => !LAB(x) && !SKIP.has(x)).forEach((x) => {
+        const h = x.charAt(0) + x.slice(1).toLowerCase().replace(/ \/ /g, " and ");
+        if (seen.has(h)) return;
+        seen.add(h);
+        out.push(`== ${h} ==`, `<!-- In your own words, from StatPearls “${x}” -->${cite()}`, "");
+      });
+      items.filter((x) => x.a[2] >= 80).forEach(emit);      // Clinical significance closes the article
+      out.push("== References ==", "{{reflist}}");
+    }
+    return out.join("\n").trim();
+  }
+  function bridge(r) {
+    const steps = [], sg = r.sg || r.t;
+    const start = ["https://en.wikipedia.org/w/index.php?action=edit&title=" + encodeURIComponent(sg), "Start “" + sg + "”"];
+    const spLabels = [...new Set((r.ss || []).map((i) => LAB(SEC[i])).filter(Boolean))];
+    let text = "", textLabel = "";
+    if (r.s === "article") {
+      if (r.z === "stub") steps.push({ t: `Expand the article. At ${fmt(r.l)} bytes it is a stub, while StatPearls has ${spLabels.length} sections of material on the topic.` });
+      else if (r.z === "short") steps.push({ t: `Expand the article. It is short (${fmt(r.l)} bytes${r.q ? ", " + r.q + " class" : ""}) for a topic StatPearls covers in ${spLabels.length} sections.` });
+      (r.ms || []).slice().sort((x, y) => (ADV[x] ? ADV[x][2] : 99) - (ADV[y] ? ADV[y][2] : 99)).forEach((l) => {
+        const a = ADV[l], sec = spSecFor(r, l), u = secUrl(r, sec);
+        if (!a) return;
+        steps.push({ t: `Add a “${a[0]}” ${a[1] === 3 ? "subsection" : "section"} ${a[4]}. StatPearls covers this under “${sec}”.`, links: u ? [[u, "Read that StatPearls section"]] : [] });
+      });
+      if (r.sr) {
+        const why = [];
+        if ((r.tg || []).includes("medref")) why.push("a “more medical citations needed” banner");
+        if ((r.tg || []).includes("refimprove")) why.push("a “more citations needed” banner");
+        if ((r.tg || []).includes("primary")) why.push("a “relies on primary sources” banner");
+        if (r.cn >= 2) why.push(r.cn + " “citation needed” tags");
+        if (r.r < 5) why.push("only " + r.r + " reference" + (r.r === 1 ? "" : "s"));
+        steps.push({ t: `Add sources. The article has ${why.join(", ")}. StatPearls can support basic, uncontroversial statements; use recent reviews for anything contested.` });
+      }
+      if ((r.tg || []).includes("update")) steps.push({ t: `Bring it up to date. The article carries an “update” tag, and StatPearls was last revised on ${r.u || "an unknown date"}.` });
+      if (!r.ct) steps.push({ t: "Cite StatPearls where you draw on it. The article does not cite this StatPearls article yet; the reference is ready to copy below." });
+      if (!r.g && r.ct) steps.push({ t: "No gaps were found by these checks. The article already cites this StatPearls article." });
+      if (r._check) steps.unshift({ t: `First confirm that “${r.w}” really is the same topic as the StatPearls article. This match is flagged for a second look.` });
+      if ((r.ms || []).length) { text = outline(r, r.ms, false); textLabel = "Headings to add"; }
+    } else if (r.s === "none") {
+      steps.push({ t: "Check that the topic is not already covered under another name.", links: [["https://en.wikipedia.org/w/index.php?fulltext=1&search=" + encodeURIComponent(sg), "Search Wikipedia"]] });
+      if (r.nr) steps.push({ t: `The closest article found is “${r.nr}”. If it is the same topic, create a redirect instead of a new article: #REDIRECT [[${r.nr}]]`, links: [[wpUrl(r.nr), "Open " + r.nr]] });
+      if (r.dab) steps.push({ t: `“${r.dab}” is a disambiguation page. Once the article exists, add it there.`, links: [[wpUrl(r.dab), "Open the disambiguation page"]] });
+      if (r.k === "Guidance and practice" || r.k === "EMS") steps.push({ t: "This StatPearls piece is a practice guide rather than a single encyclopedic topic. It may work better as a section of an existing article than as a new article." });
+      steps.push({ t: `Otherwise start “${sg}” from the outline below. It follows the order of Wikipedia's medical manual of style and uses the StatPearls sections as a checklist.`, links: [start] });
+      steps.push({ t: "After saving, link to the new article from related articles so that it is not an orphan, and add it to the relevant WikiProject on its talk page." });
+      text = outline(r, spLabels, true); textLabel = "Outline for the new article";
+    } else if (r.s === "within") {
+      const name = r.ma || sg;
+      if (r.c === "section") {
+        steps.push({ t: `“${name}” redirects to the section “${r.fr}” of ${r.w}. Expand that section from StatPearls.`, links: [["https://en.wikipedia.org/w/index.php?action=edit&title=" + encodeURIComponent(r.w), "Edit " + r.w]] });
+        steps.push({ t: `If the section outgrows the article, split it out as “${sg}” and leave a short summary with a {{main}} link behind.`, links: [start] });
+      } else if (r.c === "redirect") {
+        steps.push({ t: `“${name}” redirects to ${r.w}, which does not give that name in its opening. If it is a synonym, add it in bold to the first sentence of ${r.w}.`, links: [[wpUrl(r.w), "Open " + r.w]] });
+        steps.push({ t: `If it is a narrower or different topic, add a section about it to ${r.w} and point the redirect at that section, or write “${sg}” as its own article in place of the redirect.`, links: [start] });
+      } else {
+        steps.push({ t: `Wikipedia has ${r.c === "broader" ? "only the broader article" : "a related article,"} ${r.w}. Check whether it already covers “${sg}”.`, links: [[wpUrl(r.w), "Open " + r.w]] });
+        steps.push({ t: `If it does not, add a section there and create a redirect to it: #REDIRECT [[${r.w}#Section name]]`, links: [start] });
+        steps.push({ t: `If there is enough material for a standalone article, start “${sg}” from the outline below.` });
+      }
+      if (r._check) steps.unshift({ t: `First confirm that ${r.w} is relevant to this topic. The match is flagged for a second look.` });
+      text = outline(r, spLabels, true); textLabel = "Outline if you write a standalone article";
+    }
+    return { steps, text, textLabel };
+  }
+  function bridgeHtml(r) {
+    const b = bridge(r);
+    if (!b.steps.length) return "";
+    return `<div class="bridge"><h3>How to bridge this gap</h3><ol class="steps">${b.steps.map((x) => `<li>${esc(x.t)}${(x.links || []).map((l) => " " + ext(l[0], l[1])).join(" ·")}</li>`).join("")}</ol>`
+      + (b.text ? `<span class="lbl">${esc(b.textLabel)}</span><pre>${esc(b.text)}</pre><button class="act" type="button" data-copy="${esc(b.text)}" data-done="Wikitext copied">Copy wikitext</button>` : "") + "</div>";
+  }
+
   // ---- draw
   const PER = 50;
-  let current = [];
+  let current = [], refreshing = false, stopFlag = false, liveCount = 0;
   function draw() {
     const base = ROWS.filter((r) => passes(r, true));
     const c = { none: 0, within: 0, article: 0, all: base.length };
@@ -365,11 +521,12 @@ details.about ul { padding-left: 20px; }
     state.page = Math.min(state.page, pages - 1);
     const slice = current.slice(state.page * PER, state.page * PER + PER);
     $("tbody").innerHTML = slice.length ? slice.map(rowHtml).join("") : '<tr><td colspan="6" class="empty">Nothing matches these filters. Clear the search box or untick a filter.</td></tr>';
-    $("count").innerHTML = `<b>${fmt(current.length)}</b> StatPearls article${current.length === 1 ? "" : "s"} in this list`;
+    $("count").innerHTML = `<b>${fmt(current.length)}</b> StatPearls article${current.length === 1 ? "" : "s"} in this list` + (liveCount ? ` · ${fmt(liveCount)} re-checked on Wikipedia just now` : "");
+    if (!refreshing) { $("refresh").textContent = current.length ? `Refresh ${current.length === 1 ? "this row" : "these " + fmt(current.length)} from Wikipedia` : "Refresh this list from Wikipedia"; $("refresh").disabled = !current.length; }
     $("pageinfo").textContent = `Page ${state.page + 1} of ${fmt(pages)}`;
     $("prev").disabled = state.page === 0; $("next").disabled = state.page >= pages - 1;
   }
-  function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2200); }
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), Math.max(2200, msg.length * 60)); }
   async function copy(text, done) {
     try { await navigator.clipboard.writeText(text); toast(done); }
     catch (e) {
@@ -387,7 +544,7 @@ details.about ul { padding-left: 20px; }
     try { localStorage.setItem("spw:tab", state.tab); } catch (e) {}
     draw();
   }));
-  ["type", "gap", "cls", "sort", "hideArchived", "hideNursing", "onlyUncited", "onlyCheck"].forEach((id) => $(id).addEventListener("change", () => { state.page = 0; draw(); }));
+  ["spec", "type", "gap", "cls", "sort", "hideArchived", "hideNursing", "onlyUncited", "onlyCheck"].forEach((id) => $(id).addEventListener("change", () => { state.page = 0; draw(); }));
   let timer; $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => {
     state.page = 0;
     if (/nbk\d+/i.test($("q").value)) { state.tab = "all"; $("hideArchived").checked = false; $("hideNursing").checked = false; const m = $("q").value.toUpperCase().match(/NBK\d+/); state.open.add(m[0]); }
@@ -396,7 +553,7 @@ details.about ul { padding-left: 20px; }
   $("next").addEventListener("click", () => { state.page++; draw(); window.scrollTo({ top: document.querySelector(".tablebox").offsetTop - 12 }); });
   function toggle(tr) { const n = tr.dataset.n; state.open.has(n) ? state.open.delete(n) : state.open.add(n); draw(); }
   $("tbody").addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-copy]"); if (btn) { copy(btn.dataset.copy, "Citation copied"); return; }
+    const btn = e.target.closest("button[data-copy]"); if (btn) { copy(btn.dataset.copy, btn.dataset.done || "Citation copied"); return; }
     if (e.target.closest("a") || e.target.closest("tr.detail")) return;
     const tr = e.target.closest("tr.row"); if (tr) toggle(tr);
   });
@@ -412,11 +569,161 @@ details.about ul { padding-left: 20px; }
     copy(lines.join("\n"), `Wikitext table copied (${fmt(list.length)}${current.length > max ? " of " + fmt(current.length) : ""} rows)`);
   });
   $("copyTsv").addEventListener("click", () => {
-    const head = ["StatPearls article", "StatPearls URL", "PMID", "Type", "StatPearls updated", "Status", "Wikipedia article", "Class", "Views 30 d", "Bytes", "References", "Cites this StatPearls article", "Gaps", "Priority"];
+    const head = ["StatPearls article", "StatPearls URL", "PMID", "Type", "Specialty", "StatPearls updated", "Status", "Wikipedia article", "Class", "Views 30 d", "Bytes", "References", "Cites this StatPearls article", "Gaps", "Priority", "Suggested steps"];
     const st = { none: "No article", within: "Only inside another article", article: "Has its own article", skip: "Not compared" };
-    const lines = [head.join("\t")].concat(current.map((r) => [r.t, spUrl(r), r.p, r.k, r.u, st[r.s], r.w || "", r.w ? r.q : "", r.w ? r.pv : "", r.w ? r.l : "", r.w ? r.r : "", r.w ? (r.ct ? "yes" : "no") : "", gapText(r), r.s === "article" ? r.pr : ""].join("\t")));
+    const lines = [head.join("\t")].concat(current.map((r) => [r.t, spUrl(r), r.p, r.k, (r.sp || []).map((i) => SPEC[i][1]).join("; "), r.u, st[r.s], r.w || "", r.w ? r.q : "", r.w ? r.pv : "", r.w ? r.l : "", r.w ? r.r : "", r.w ? (r.ct ? "yes" : "no") : "", gapText(r), r.s === "article" ? r.pr : "", bridge(r).steps.map((x, i) => (i + 1) + ". " + x.t).join(" ").replace(/[\t\n]/g, " ")].join("\t")));
     copy(lines.join("\n"), `${fmt(current.length)} rows copied. Paste into a spreadsheet.`);
   });
+
+  // ---- live refresh: re-read the rows of the current list from Wikipedia and recompute their gaps
+  const LIVE = payload.live || null;
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  let lastCall = 0;
+  async function wp(params) {
+    const url = "https://en.wikipedia.org/w/api.php?" + new URLSearchParams({ ...params, format: "json", formatversion: "2", origin: "*" });
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const wait = lastCall + 350 - Date.now();           // stay well under Wikipedia's 200 requests a minute
+      if (wait > 0) await sleep(wait);
+      lastCall = Date.now();
+      let res;
+      try { res = await fetch(url); } catch (e) { await sleep(3000 * (attempt + 1)); continue; }
+      if (res.status === 429 || res.status === 503) { const ra = parseInt(res.headers.get("Retry-After") || "", 10); await sleep((isNaN(ra) ? 20 : ra) * 1000 + 500); continue; }
+      if (!res.ok) throw new Error("Wikipedia answered " + res.status);
+      const d = await res.json();
+      if (d.error) throw new Error(d.error.info || d.error.code);
+      return d;
+    }
+    throw new Error("Wikipedia is not answering");
+  }
+  async function queryAll(params) {
+    const pages = {}, norm = {}, redir = {};
+    let cont = {};
+    for (;;) {
+      const d = await wp({ action: "query", ...params, ...cont });
+      const q = d.query || {};
+      (q.normalized || []).forEach((n) => (norm[n.from] = n.to));
+      (q.redirects || []).forEach((x) => (redir[x.from] = x.to));
+      (q.pages || []).forEach((pg) => {
+        const cur = pages[pg.title] || (pages[pg.title] = {});
+        for (const [k, v] of Object.entries(pg)) {
+          if (Array.isArray(v) && Array.isArray(cur[k])) cur[k] = cur[k].concat(v);
+          else if (v && typeof v === "object" && !Array.isArray(v) && cur[k] && typeof cur[k] === "object") Object.assign(cur[k], v);
+          else cur[k] = v;
+        }
+      });
+      if (!d.continue) break;
+      cont = d.continue;
+    }
+    return (t) => { let x = norm[t] || t; x = redir[x] || x; const pg = pages[x]; return pg && !pg.missing && !pg.invalid && pg.ns === 0 ? { title: x, page: pg } : null; };
+  }
+  let MED, NONTOPIC, TAGS, CNRX, MAPRX;
+  function liveSetup() {
+    MED = new RegExp(LIVE.med, "i"); NONTOPIC = new Set(LIVE.nontopic);
+    TAGS = Object.entries(LIVE.tags).map(([k, pat]) => [k, new RegExp(pat)]);
+    CNRX = new RegExp(LIVE.cn, "g");
+    MAPRX = {}; for (const [k, v] of Object.entries(MAP)) MAPRX[k] = new RegExp(v[1]);
+  }
+  const cleanHead = (h) => h.replace(/<[^>]+>/g, "").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\{\{[^}]*\}\}/g, "").replace(/'{2,3}/g, "").trim();
+  function factsFrom(pg, r) {
+    const rev = (pg.revisions || [])[0] || {};
+    const text = (rev.slots && rev.slots.main && rev.slots.main.content) || "";
+    const low = text.toLowerCase();
+    const heads = [], hr = /^(={2,4})\s*(.*?)\s*\1\s*$/gm;
+    let m;
+    while ((m = hr.exec(text))) heads.push([m[1].length, cleanHead(m[2])]);
+    const ass = pg.pageassessments || {}, projects = Object.keys(ass);
+    let cls = (ass.Medicine || {}).class || "";
+    if (!cls) {
+      const n = {}; projects.forEach((k) => { const c = ass[k].class; if (LIVE.classes.includes(c)) n[c] = (n[c] || 0) + 1; });
+      cls = Object.keys(n).sort((a, b) => n[b] - n[a] || LIVE.classes.indexOf(a) - LIVE.classes.indexOf(b))[0] || "";
+    }
+    return {
+      len: pg.length || 0, desc: pg.description || "", cls, imp: (ass.Medicine || {}).importance || "",
+      medical: projects.some((x) => MED.test(x)) && !projects.some((x) => NONTOPIC.has(x.toLowerCase())),
+      views: Object.values(pg.pageviews || {}).reduce((a, b) => a + (b || 0), 0),
+      refs: (text.match(/<ref(?:\s[^>\/]*)?>/g) || []).length + (low.match(/\{\{\s*sfnp?\s*\|/g) || []).length,
+      heads, tags: TAGS.filter(([, rx]) => rx.test(low)).map(([k]) => k), cn: (low.match(CNRX) || []).length,
+      ct: text.includes(r.n) || new RegExp("pmid\\s*=\\s*" + r.p + "(?!\\d)").test(low) || low.includes("pubmed.ncbi.nlm.nih.gov/" + r.p),
+      ca: low.includes("statpearls"), dab: !!(pg.pageprops && "disambiguation" in pg.pageprops),
+    };
+  }
+  function applyFacts(r, f, title) {
+    const before = JSON.stringify([r.s, r.w, r.q, r.g, r.ms, r.z, r.sr, r.ct]);
+    Object.assign(r, { w: title, l: f.len, q: f.cls, i: f.imp, pv: f.views, r: f.refs, d: f.desc, m: f.medical ? 1 : 0, tg: f.tags, cn: f.cn, ct: f.ct ? 1 : 0, ca: f.ca || f.ct ? 1 : 0 });
+    if (r.s === "article") {
+      const heads = f.heads.map((h) => h[1].toLowerCase()), missing = [], present = [], seen = new Set();
+      (r.ss || []).map((i) => SEC[i]).forEach((sname) => {
+        if (!MAP[sname] || seen.has(MAP[sname][0])) return;
+        seen.add(MAP[sname][0]);
+        (heads.some((h) => MAPRX[sname].test(h)) ? present : missing).push(MAP[sname][0]);
+      });
+      r.ms = missing; r.ps = present;
+      r.wh = f.heads.filter((h) => h[0] === 2 && !/^(see also|references?|external links?|notes?|further reading|bibliography|sources|citations|footnotes|gallery|additional images)$/i.test(h[1])).map((h) => h[1]);
+      r.z = f.cls === "Stub" || f.len < 4000 ? "stub" : f.cls === "Start" || f.len < 10000 ? "short" : "";
+      r.sr = f.tags.some((t) => ["medref", "refimprove", "primary"].includes(t)) || f.cn >= 2 || f.refs < 5 ? 1 : 0;
+      r.g = (r.z === "stub" ? 2 : r.z === "short" ? 1 : 0) + Math.min(missing.length, 5) + r.sr + (f.tags.includes("update") ? 1 : 0);
+      r.pr = Math.round(r.g * Math.log10(f.views + 10) * 10) / 10;
+    }
+    r._lt = (r.t + " " + (r.w || "") + " " + (r.nr || "")).toLowerCase();
+    r._check = (r.s === "article" || r.s === "within") && (!r.m || r.ck || r.c === "search" || r.c === "related") ? 1 : 0;
+    if (!r._live) liveCount++;
+    r._live = 1;
+    return before !== JSON.stringify([r.s, r.w, r.q, r.g, r.ms, r.z, r.sr, r.ct]);
+  }
+  async function refreshList() {
+    if (refreshing || !LIVE) return;
+    liveSetup();
+    const list = current.slice();
+    refreshing = true; stopFlag = false;
+    $("rstop").hidden = false; $("refresh").disabled = true;
+    const total = list.length;
+    let done = 0, changed = 0, created = 0, gone = 0;
+    const show = () => ($("refresh").textContent = `Checking Wikipedia: ${fmt(done)} of ${fmt(total)}`);
+    show();
+    try {
+      // 1. topics without an article: does one exist now under any form of the title?
+      const none = list.filter((r) => r.s === "none" && (r.cd || []).length);
+      for (let i = 0; i < none.length && !stopFlag;) {
+        const group = []; let n = 0;
+        while (i < none.length && n + none[i].cd.length <= 48) { group.push(none[i]); n += none[i].cd.length; i++; }
+        const find = await queryAll({ titles: group.flatMap((r) => r.cd).join("|"), redirects: "1", prop: "pageprops", ppprop: "disambiguation" });
+        group.forEach((r) => {
+          const hit = r.cd.map(find).find((x) => x && !(x.page.pageprops && "disambiguation" in x.page.pageprops));
+          if (hit) r._cand = hit.title; else { done++; if (!r._live) liveCount++; r._live = 1; }
+        });
+        show();
+      }
+      // 2. every row with a page (and the candidates just found): read the page and recompute
+      const todo = list.filter((r) => r.w || r._cand);
+      done += list.length - none.length - list.filter((r) => r.w).length;       // rows with nothing to read
+      for (let i = 0; i < todo.length && !stopFlag; i += 20) {
+        const group = todo.slice(i, i + 20);
+        const find = await queryAll({ titles: [...new Set(group.map((r) => r._cand || r.w))].join("|"), redirects: "1",
+          prop: "info|description|pageassessments|pageviews|revisions|pageprops", ppprop: "disambiguation", palimit: "max", pvipdays: "30", rvprop: "content|timestamp", rvslots: "main" });
+        group.forEach((r) => {
+          const hit = find(r._cand || r.w);
+          done++;
+          if (!hit) { if (r.w && !r._gone) { r._gone = 1; gone++; } delete r._cand; if (!r._live) liveCount++; r._live = 1; return; }
+          const f = factsFrom(hit.page, r);
+          if (r._cand) {                                    // an article now exists where there was none
+            delete r._cand;
+            if (f.dab || !f.medical) { if (!r._live) liveCount++; r._live = 1; return; }
+            r.s = "article"; r.c = "new"; delete r.nr; delete r.dab; created++;
+          } else if (f.dab) { if (!r._live) liveCount++; r._live = 1; return; }
+          delete r._gone;
+          if (applyFacts(r, f, hit.title)) changed++;
+        });
+        show();
+      }
+      toast(stopFlag ? `Stopped after ${fmt(done)} rows.` : `Checked ${fmt(total)} rows on Wikipedia: ${fmt(changed)} changed` + (created ? `, ${fmt(created)} new article${created === 1 ? "" : "s"} found` : "") + (gone ? `, ${fmt(gone)} page${gone === 1 ? "" : "s"} gone` : "") + ".");
+    } catch (e) {
+      toast("The refresh stopped: " + e.message + ". The rows checked so far are updated.");
+    }
+    refreshing = false; $("rstop").hidden = true;
+    draw();
+  }
+  $("refresh").addEventListener("click", refreshList);
+  $("rstop").addEventListener("click", () => { stopFlag = true; });
 
   if (state.tab !== "article" && state.tab !== "all") $("sort").value = "t";
   draw();

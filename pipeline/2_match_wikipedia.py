@@ -529,10 +529,46 @@ def fetch_page_facts(titles, pmid2nbk, sp_nbks):
     return res
 
 
+# ------------------------------------------------------------------ Wikidata: health specialty
+def fetch_wikidata_specialties(titles):
+    """Wikipedia title -> list of 'health specialty' (P1995) labels of its Wikidata item."""
+    res = load("wd_specialty.json", {})
+    todo = [t for t in titles if t not in res]
+    for i in range(0, len(todo), 150):
+        chunk = todo[i:i + 150]
+        values = " ".join('"%s"@en' % t.replace("\\", "\\\\").replace('"', '\\"') for t in chunk)
+        query = ("SELECT ?title ?specLabel WHERE { VALUES ?title { %s } "
+                 "?art schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?title. "
+                 "?item wdt:P1995 ?spec. ?spec rdfs:label ?specLabel. FILTER(LANG(?specLabel)='en') }" % values)
+        body = urllib.parse.urlencode({"query": query, "format": "json"}).encode()
+        for attempt in range(6):
+            try:
+                req = urllib.request.Request("https://query.wikidata.org/sparql", data=body,
+                                             headers={"User-Agent": UA, "Accept": "application/sparql-results+json"})
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    rows = json.loads(r.read().decode("utf-8"))["results"]["bindings"]
+                break
+            except Exception as e:  # noqa
+                print(f"\n  Wikidata retry {attempt+1}: {e}", file=sys.stderr, flush=True)
+                time.sleep(10 + attempt * 15)
+        else:
+            raise SystemExit("Wikidata query service failed repeatedly")
+        for t in chunk:
+            res[t] = []
+        for b in rows:
+            res[b["title"]["value"]].append(b["specLabel"]["value"])
+        time.sleep(1.5)
+        save("wd_specialty.json", res)
+        print(f"  Wikidata specialties {min(i+150, len(todo))}/{len(todo)}", end="\r", flush=True)
+    if todo:
+        print()
+    return res
+
+
 # ------------------------------------------------------------------ main
 def main():
     if "--refresh" in sys.argv:
-        for n in ("lookup.json", "search.json", "pages.json", "alts.json"):
+        for n in ("lookup.json", "search.json", "pages.json", "alts.json", "wd_specialty.json"):
             p = os.path.join(CACHE, n)
             if os.path.exists(p):
                 os.remove(p)
@@ -726,9 +762,11 @@ def main():
 
     titles = sorted({m["page"] for m in matches.values() if m["page"]}
                     | {m["nearest"] for m in matches.values() if m.get("nearest")})
+    wd = fetch_wikidata_specialties(sorted({m["page"] for m in matches.values() if m["page"]}))
     with open(os.path.join(DATA, "wikipedia.json"), "w") as f:
         json.dump({"generated": time.strftime("%Y-%m-%d"), "matches": matches,
-                   "pages": {t: pages.get(t) for t in titles}}, f, ensure_ascii=False)
+                   "pages": {t: pages.get(t) for t in titles},
+                   "wd_specialty": {t: wd[t] for t in titles if wd.get(t)}}, f, ensure_ascii=False)
     from collections import Counter
     print("status:", dict(Counter(m["status"] for m in matches.values())))
     print("via:", dict(Counter(m["via"] for m in matches.values() if m["status"] == "matched")))
