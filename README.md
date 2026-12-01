@@ -18,9 +18,8 @@ What the page does:
   in the search box to jump to that article.
 - **Filter by specialty.** General (internal) medicine with its subspecialties, radiology and
   nuclear medicine, and 25 more. Rules are in `pipeline/specialties.py`.
-- **See how to bridge each gap.** Every row opens to a section-by-section comparison, a list of
-  steps (which section to add and where, which StatPearls section covers it, when a redirect is
-  the better fix), an outline to copy and a ready `{{cite book}}` reference.
+- **See what is missing.** Every row opens to a section-by-section comparison of StatPearls and
+  the Wikipedia article, with a ready `{{cite book}}` reference to copy.
 - **Refresh from Wikipedia.** The green button re-reads the articles in the current list live
   from Wikipedia in the browser and recomputes their gaps. It also notices when a missing
   article has been written. New StatPearls articles and re-matching need the scripts below.
@@ -84,6 +83,5 @@ five-minute test on a 150-article sample that publishes nothing.
   matched on under half of the title's words).
 - Specialties come from keywords and from Wikidata, so some articles are filed too widely
   and about 8% are not classified at all.
-- Suggestions follow from the detected gaps by rule; they do not read the article.
 - “No Wikipedia article” means no page or redirect under the title's variants and nothing
   close in search. The topic may still be described under a quite different name.
